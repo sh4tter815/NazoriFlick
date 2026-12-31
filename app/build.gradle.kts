@@ -16,38 +16,20 @@ android {
     }
 
     // 署名固定: CIごとにデバッグ鍵が新規生成されると署名が変わり
-    // 上書きインストールできなくなるため、固定のデバッグ用鍵を使う。
-    // 鍵と証明書はPEMテキスト (app/debug-signing/) で同梱し、構成時に
-    // JavaのKeyStore APIでPKCS12キーストアを生成する。
+    // 上書きインストールできなくなるため、固定のデバッグ用キーストアを使う。
+    // バイナリをリポジトリに置けない事情から base64 テキスト
+    // (app/debug.keystore.b64、keytool生成PKCS12) で同梱し構成時にデコードする。
     // これは試作アプリのデバッグ署名専用で、公開リポジトリに置く前提。
     // 正式配布時は必ず別鍵にすること。
     signingConfigs {
         create("debugFixed") {
             val ksFile = file("build/debug.keystore")
-            val certPem = file("debug-signing/cert.pem")
-            val keyPem = file("debug-signing/key.pem")
-            if (certPem.exists() && keyPem.exists()) {
-                fun pemBody(f: java.io.File): ByteArray =
-                    java.util.Base64.getMimeDecoder().decode(
-                        f.readText()
-                            .replace(Regex("-----[^-]+-----"), "")
-                            .replace(Regex("\\s"), "")
-                    )
-                val cert = java.security.cert.CertificateFactory.getInstance("X.509")
-                    .generateCertificate(java.io.ByteArrayInputStream(pemBody(certPem)))
-                val key = java.security.KeyFactory.getInstance("RSA")
-                    .generatePrivate(
-                        java.security.spec.PKCS8EncodedKeySpec(pemBody(keyPem))
-                    )
-                val ks = java.security.KeyStore.getInstance("PKCS12")
-                ks.load(null, null)
-                ks.setKeyEntry(
-                    "androiddebugkey", key, "android".toCharArray(), arrayOf(cert)
-                )
+            val b64File = file("debug.keystore.b64")
+            if (b64File.exists()) {
                 ksFile.parentFile.mkdirs()
-                java.io.FileOutputStream(ksFile).use { out ->
-                    ks.store(out, "android".toCharArray())
-                }
+                ksFile.writeBytes(
+                    java.util.Base64.getMimeDecoder().decode(b64File.readText())
+                )
             }
             storeFile = ksFile
             storePassword = "android"

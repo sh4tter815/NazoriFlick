@@ -320,6 +320,11 @@ class GlideSegmenter(
             if (hasDwell) strength += 0.1f
             if (turn) strength += 0.05f
             if (isStart) strength = max(strength, 0.8f)
+            // 滞留単独（減速も方向転換もなし）では強度を上げすぎない。
+            // 大きなループで通過キーに滞留判定が出やすいため。
+            if (hasDwell && !dip && !turn && !isStart) {
+                strength = min(strength, 0.68f)
+            }
             val reason = when {
                 isStart -> "開始"
                 hasDwell -> "滞留"

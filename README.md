@@ -70,8 +70,8 @@ JDK 17 と Android SDK（platform 35）が必要。
 GitHub Actions（`.github/workflows/build-apk.yml`）でも main への push と
 手動実行（workflow_dispatch）でデバッグAPKをビルドし、Releases に公開する。
 
-署名は固定のデバッグ用鍵（`app/debug-signing/` にPEMテキストで同梱し、
-ビルド時にPKCS12キーストアを生成）で、全ビルド共通の署名になるため上書き
+署名は固定のデバッグ用キーストア（`app/debug.keystore.b64` にbase64テキストで同梱し、
+ビルド時にデコード）で、全ビルド共通の署名になるため上書き
 インストールできる。**これは試作アプリのデバッグ署名専用で、公開リポジトリに
 置く前提の鍵**（alias: androiddebugkey / パスワード: android）。
 正式配布時は必ず別鍵にすること。なお署名固定前のビルド（v0.1.0 / v0.2）とは
@@ -106,7 +106,7 @@ GitHub Actions（`.github/workflows/build-apk.yml`）でも main への push と
 
 ## v0.2.1 の変更
 
-- 署名固定: 固定デバッグ鍵（`app/debug-signing/`）で全ビルド同一署名にし、
+- 署名固定: 固定デバッグ鍵（`app/debug.keystore.b64`）で全ビルド同一署名にし、
   上書きインストール可能にした（初回のみ旧版のアンインストールが必要）。
 - キーボードをGboard方式5列（左=↩/◀/記/あa1、中央3列=仮名、右=削除/▶/空白/改行）にし、
   キー高さ約55dp×4段の通常サイズへ。ステータスバー/ナビゲーションバー回避の

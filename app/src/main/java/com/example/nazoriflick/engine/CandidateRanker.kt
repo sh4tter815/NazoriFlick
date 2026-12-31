@@ -65,7 +65,7 @@ object CandidateRanker {
         val evidenceBonus = evidence.sumOf { it.strength.toDouble() }.toFloat() * 0.85f
 
         fun offerWithBonus(reading: String, penalty: Float, evBonus: Float = evidenceBonus) {
-            offer(reading, evBonus + WordList.bonus(reading) * 0.45f - penalty)
+            offer(reading, evBonus + min(WordList.bonus(reading), 1.2f) * 0.45f - penalty)
         }
 
         // 本線と軌跡通りは必ず残す
@@ -127,12 +127,12 @@ object CandidateRanker {
         // 手書き単語リストとの重み付き編集距離（辞書未ロード時や断片向け）
         // 編集距離の上限は読み長に対する割合で制限する
         // （おとへしき→あたらしい のような遠い頻出語を浮上させない）
-        val distCap = max(0.9f, base.length * 0.35f)
+        val distCap = max(0.8f, base.length * 0.28f)
         for (word in WordList.words) {
             if (abs(word.length - base.length) > 2) continue
             val dist = weightedEditDistance(base, word)
             if (dist in 0.01f..distCap) {
-                offer(word, evidenceBonus + WordList.bonus(word) * 0.45f - dist * 1.6f)
+                offer(word, evidenceBonus + min(WordList.bonus(word), 1.2f) * 0.45f - dist * 1.6f)
             }
         }
 

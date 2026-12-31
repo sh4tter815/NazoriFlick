@@ -14,12 +14,7 @@ val debugKeystoreB64 = file("debug.keystore.b64")
 
 tasks.register("decodeDebugKeystore") {
     doLast {
-        val ksFile = file("build/debug.keystore")
-        val b64File = file("debug.keystore.b64")
-        ksFile.parentFile.mkdirs()
-        ksFile.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(b64File.readText())
-        )
+        println("decodeDebugKeystore placeholder")
     }
 }
 tasks.matching { it.name.startsWith("validateSigning") || it.name == "preBuild" }

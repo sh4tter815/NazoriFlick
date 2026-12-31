@@ -67,9 +67,15 @@ JDK 17 と Android SDK（platform 35）が必要。
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-GitHub Actions（`.github/workflows/build-apk.yml`）でも master への push と
+GitHub Actions（`.github/workflows/build-apk.yml`）でも main への push と
 手動実行（workflow_dispatch）でデバッグAPKをビルドし、Releases に公開する。
-署名はデバッグ鍵。
+
+署名は固定のデバッグ用キーストア（`app/debug.keystore.b64`、base64テキストで
+同梱しビルド時にデコード）で、全ビルド共通の署名になるため上書き
+インストールできる。**これは試作アプリのデバッグ署名専用で、公開リポジトリに
+置く前提の鍵**（alias: androiddebugkey / パスワード: android）。
+正式配布時は必ず別鍵にすること。なお署名固定前のビルド（v0.1.0 / v0.2）とは
+署名が違うため、初回だけ既存アプリのアンインストールが必要。
 
 ## 未実装・今後
 

@@ -1,0 +1,92 @@
+package com.example.nazoriflick.ui.layer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import com.example.nazoriflick.controller.GestureController
+import com.example.nazoriflick.engine.KanaLayout
+import com.example.nazoriflick.ui.component.KeyComponent
+
+private val functionLabels = listOf("⌫削除", "空白", "改行", "クリア")
+
+/**
+ * テンキー表示＋タッチ受付。
+ * キー表示は KeyComponent の格子、タッチは全面オーバーレイで一括受付し
+ * GestureController へ渡す（複数ポインタ同時タッチ対応）。
+ */
+@Composable
+fun TenkeyLayer(
+    controller: GestureController,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .background(Color(0xFFCFD8DC))
+            .onSizeChanged { size ->
+                controller.setKeyboardSize(size.width.toFloat(), size.height.toFloat())
+            },
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            for (row in 0..3) {
+                Row(modifier = Modifier.weight(1f)) {
+                    for (col in 0..2) {
+                        val key = KanaLayout.keyAt(col, row)
+                        KeyComponent(
+                            label = key?.label ?: "",
+                            hint = key?.hint ?: "",
+                            armed = key != null && controller.armedKeyIndex == key.index,
+                            isFunction = false,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    KeyComponent(
+                        label = functionLabels[row],
+                        hint = "",
+                        armed = false,
+                        isFunction = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        TrailLayer(
+            points = controller.trailPoints,
+            armDots = controller.armDots,
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(controller) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            for (change in event.changes) {
+                                val id = change.id.value
+                                val x = change.position.x
+                                val y = change.position.y
+                                val t = change.uptimeMillis
+                                when {
+                                    change.pressed && !change.previousPressed ->
+                                        controller.onPointerDown(id, x, y, t)
+                                    change.pressed && change.previousPressed ->
+                                        controller.onPointerMove(id, x, y, t)
+                                    !change.pressed && change.previousPressed ->
+                                        controller.onPointerUp(id, x, y, t)
+                                }
+                                change.consume()
+                            }
+                        }
+                    }
+                },
+        )
+    }
+}

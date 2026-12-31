@@ -12,18 +12,18 @@ plugins {
 val debugKeystoreFile = file("build/debug.keystore")
 val debugKeystoreB64 = file("debug.keystore.b64")
 
-val decodeDebugKeystore = tasks.register("decodeDebugKeystore") {
-    inputs.file(debugKeystoreB64)
-    outputs.file(debugKeystoreFile)
+tasks.register("decodeDebugKeystore") {
     doLast {
-        debugKeystoreFile.parentFile.mkdirs()
-        debugKeystoreFile.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(debugKeystoreB64.readText())
+        val ksFile = file("build/debug.keystore")
+        val b64File = file("debug.keystore.b64")
+        ksFile.parentFile.mkdirs()
+        ksFile.writeBytes(
+            java.util.Base64.getMimeDecoder().decode(b64File.readText())
         )
     }
 }
 tasks.matching { it.name.startsWith("validateSigning") || it.name == "preBuild" }
-    .configureEach { dependsOn(decodeDebugKeystore) }
+    .configureEach { dependsOn("decodeDebugKeystore") }
 
 android {
     namespace = "com.example.nazoriflick"

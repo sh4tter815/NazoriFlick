@@ -9,9 +9,13 @@ import com.example.nazoriflick.engine.FlickDirection
 import com.example.nazoriflick.engine.GlideSegmenter
 import com.example.nazoriflick.engine.KanaCandidate
 import com.example.nazoriflick.engine.KanaLayout
+import com.example.nazoriflick.engine.SegmenterParams
 import com.example.nazoriflick.engine.StrokePoint
 import com.example.nazoriflick.engine.Vec
 import com.example.nazoriflick.manager.ComposingManager
+import com.example.nazoriflick.manager.StrokeLogEntry
+import com.example.nazoriflick.manager.StrokeLogManager
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -22,8 +26,18 @@ import kotlin.math.hypot
  * - 指2本が重なる: 両手フリック（ロールオーバー、タッチダウン順に確定）
  * 判定ロジック自体は engine 側に置き、ここは振り分けと状態保持だけをする。
  */
-class GestureController {
+class GestureController(logDir: File? = null) {
     val composing = ComposingManager()
+    val testMode = TestModeController()
+    val strokeLog = StrokeLogManager(logDir)
+
+    /** 調整可能パラメータ（スライダーから変更、即時反映）。 */
+    var params by mutableStateOf(SegmenterParams())
+        private set
+    var showSettings by mutableStateOf(false)
+        private set
+    var logCount by mutableStateOf(0)
+        private set
 
     var trailPoints by mutableStateOf<List<StrokePoint>>(emptyList())
         private set
@@ -55,6 +69,8 @@ class GestureController {
         var flickMode = false
         var isGlide = false
     }
+
+    private var lastLiveUpdateMs = 0L
 
     private val tracks = mutableMapOf<Long, PointerTrack>()
     private var nextSeq = 0
@@ -114,7 +130,11 @@ class GestureController {
             if (!track.flickMode && track.pathLength > pitch * 1.1f) {
                 track.isGlide = true
                 modeText = "片手なぞり"
-                updateLiveGlide(track)
+                // ライブ候補は80ms間隔にデバウンス（辞書照合で固まらないため）
+                if (t - lastLiveUpdateMs >= 80L) {
+                    lastLiveUpdateMs = t
+                    updateLiveGlide(track)
+                }
             }
         }
     }
@@ -146,8 +166,8 @@ class GestureController {
     }
 
     private fun updateLiveGlide(track: PointerTrack) {
-        val result = GlideSegmenter(centers(), pitch).segment(track.points)
-        liveCandidates = CandidateRanker.rank(result.evidence)
+        val result = GlideSegmenter(centers(), pitch, params).segment(track.points)
+        liveCandidates = CandidateRanker.rank(result.evidence, result.weak)
         liveReading = liveCandidates.firstOrNull()?.reading ?: result.reading
         armDots = result.armEvents
         armedKeyIndex = result.armEvents.lastOrNull()?.keyIndex
@@ -155,8 +175,23 @@ class GestureController {
     }
 
     private fun commitGlide(track: PointerTrack) {
-        val result = GlideSegmenter(centers(), pitch).segment(track.points)
-        val candidates = CandidateRanker.rank(result.evidence)
+        val result = GlideSegmenter(centers(), pitch, params).segment(track.points)
+        val candidates = CandidateRanker.rank(result.evidence, result.weak)
+        strokeLog.add(
+            StrokeLogEntry(
+                timestampMs = System.currentTimeMillis(),
+                type = "glide",
+                phrase = testMode.currentPhrase,
+                points = track.points.toList(),
+                debug = result.debug,
+                reading = result.reading,
+                exactReading = result.exactReading,
+                candidates = candidates.map { it.reading },
+                keyboardWidth = keyboardWidth,
+                keyboardHeight = keyboardHeight,
+            ),
+        )
+        logCount = strokeLog.count
         armDots = result.armEvents
         trailPoints = track.points.toList()
         if (candidates.isNotEmpty()) {
@@ -190,6 +225,21 @@ class GestureController {
         val alternatives = listOfNotNull(kana, KanaLayout.dakutenVariant(kana))
         composing.appendSegment(kana, alternatives)
         debugText = "フリック: ${key.label}→$kana"
+        strokeLog.add(
+            StrokeLogEntry(
+                timestampMs = System.currentTimeMillis(),
+                type = "flick",
+                phrase = testMode.currentPhrase,
+                points = track.points.toList(),
+                debug = listOf(debugText),
+                reading = kana,
+                exactReading = kana,
+                candidates = alternatives,
+                keyboardWidth = keyboardWidth,
+                keyboardHeight = keyboardHeight,
+            ),
+        )
+        logCount = strokeLog.count
     }
 
     private fun doFunctionKey(row: Int) {
@@ -206,5 +256,47 @@ class GestureController {
         if (liveCandidates.isNotEmpty()) return
         composing.replaceLastSegment(reading)
         debugText = "候補置換: $reading"
+    }
+
+    fun toggleSettings() {
+        showSettings = !showSettings
+    }
+
+    fun updateParams(newParams: SegmenterParams) {
+        params = newParams
+    }
+
+    fun startTestMode() {
+        composing.clear()
+        testMode.start()
+        debugText = "お題モード開始"
+    }
+
+    fun stopTestMode() {
+        testMode.stop()
+        debugText = "お題モード終了"
+    }
+
+    /** お題判定: 現在の入力テキストを照合して記録し、入力をクリアして次へ。 */
+    fun judgeTest() {
+        if (!testMode.active) return
+        testMode.judge(composing.text)
+        composing.clear()
+        debugText = testMode.lastJudgeText
+    }
+
+    fun skipTest() {
+        if (!testMode.active) return
+        testMode.skip()
+        composing.clear()
+        debugText = testMode.lastJudgeText
+    }
+
+    fun logJson(): String = strokeLog.toJson()
+
+    fun clearLog() {
+        strokeLog.clear()
+        logCount = 0
+        debugText = "ログをクリア"
     }
 }

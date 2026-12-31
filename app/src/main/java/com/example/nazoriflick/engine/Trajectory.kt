@@ -30,10 +30,36 @@ data class ArmEvent(
     val strength: Float,
 )
 
+/**
+ * 弱い証拠の仮名（通過誤認の可能性が高いもの）。
+ * 本線のかな列には入れず、候補生成の代替としてのみ保持する。
+ * insertIndex は強い仮名列のどこに入るか（0..evidence.size）。
+ */
+data class WeakKana(
+    val kana: String,
+    val strength: Float,
+    val keyIndex: Int,
+    val insertIndex: Int,
+)
+
 data class SegmentResult(
+    /** 強い証拠だけの本線かな列。 */
     val evidence: List<EvidenceKana>,
+    /** 弱い証拠（通過候補）。候補生成で挿入代替として使う。 */
+    val weak: List<WeakKana> = emptyList(),
     val armEvents: List<ArmEvent>,
     val debug: List<String>,
 ) {
     val reading: String get() = evidence.joinToString("") { it.kana }
+
+    /** 弱い文字も含めた軌跡通りの読み。 */
+    val exactReading: String
+        get() {
+            val chars = evidence.map { it.kana }.toMutableList()
+            for (w in weak.sortedBy { it.insertIndex }) {
+                val idx = w.insertIndex.coerceIn(0, chars.size)
+                chars.add(idx, w.kana)
+            }
+            return chars.joinToString("")
+        }
 }

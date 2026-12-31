@@ -41,11 +41,11 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugFixed")
+            // signingConfig = signingConfigs.getByName("debugFixed")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debugFixed")
+            // signingConfig = signingConfigs.getByName("debugFixed")
         }
     }
     compileOptions {

@@ -38,15 +38,6 @@ android {
         versionName = "0.2.1"
     }
 
-    signingConfigs {
-        create("debugFixed") {
-            storeFile = debugKeystoreFile
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
-
     buildTypes {
         debug {
             // signingConfig = signingConfigs.getByName("debugFixed")

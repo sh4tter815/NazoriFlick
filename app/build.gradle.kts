@@ -12,9 +12,15 @@ plugins {
 val debugKeystoreFile = file("build/debug.keystore")
 val debugKeystoreB64 = file("debug.keystore.b64")
 
+val debugKeystorePath = debugKeystoreFile.absolutePath
+val debugKeystoreB64Path = debugKeystoreB64.absolutePath
 tasks.register("decodeDebugKeystore") {
     doLast {
-        println("decodeDebugKeystore placeholder")
+        val ksFile = java.io.File(debugKeystorePath)
+        ksFile.parentFile.mkdirs()
+        val text = java.nio.file.Files.readString(java.nio.file.Path.of(debugKeystoreB64Path))
+        val bytes = java.util.Base64.getMimeDecoder().decode(text)
+        java.nio.file.Files.write(java.nio.file.Path.of(debugKeystorePath), bytes)
     }
 }
 tasks.matching { it.name.startsWith("validateSigning") || it.name == "preBuild" }
@@ -32,13 +38,22 @@ android {
         versionName = "0.2.1"
     }
 
+    signingConfigs {
+        create("debugFixed") {
+            storeFile = debugKeystoreFile
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
-            // signingConfig = signingConfigs.getByName("debugFixed")
+            signingConfig = signingConfigs.getByName("debugFixed")
         }
         release {
             isMinifyEnabled = false
-            // signingConfig = signingConfigs.getByName("debugFixed")
+            signingConfig = signingConfigs.getByName("debugFixed")
         }
     }
     compileOptions {

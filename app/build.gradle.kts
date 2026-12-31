@@ -12,16 +12,12 @@ plugins {
 val debugKeystoreFile = file("build/debug.keystore")
 val debugKeystoreB64 = file("debug.keystore.b64")
 
-val debugKeystorePath = debugKeystoreFile.absolutePath
-val debugKeystoreB64Path = debugKeystoreB64.absolutePath
-tasks.register("decodeDebugKeystore") {
-    doLast {
-        val ksFile = java.io.File(debugKeystorePath)
-        ksFile.parentFile.mkdirs()
-        val text = java.nio.file.Files.readString(java.nio.file.Path.of(debugKeystoreB64Path))
-        val bytes = java.util.Base64.getMimeDecoder().decode(text)
-        java.nio.file.Files.write(java.nio.file.Path.of(debugKeystorePath), bytes)
-    }
+tasks.register<org.gradle.api.tasks.Exec>("decodeDebugKeystore") {
+    workingDir = projectDir
+    commandLine(
+        "sh", "-c",
+        "mkdir -p build && base64 -d debug.keystore.b64 > build/debug.keystore",
+    )
 }
 tasks.matching { it.name.startsWith("validateSigning") || it.name == "preBuild" }
     .configureEach { dependsOn("decodeDebugKeystore") }

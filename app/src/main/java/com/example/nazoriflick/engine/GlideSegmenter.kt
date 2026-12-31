@@ -44,6 +44,10 @@ class GlideSegmenter(
         var armedKey: Int? = null
         var armStrength = 0f
         var armedAtIndex = 0
+        var armPoint: StrokePoint? = null
+        var approachX = 0f
+        var approachY = 0f
+        var armDwell = false
         var lastLockedKey: Int? = null
         var lastLockDirection: FlickDirection? = null
         var exitedLockedKey = true
@@ -83,12 +87,20 @@ class GlideSegmenter(
                 }
             }
             armedKey = null
+            armPoint = null
         }
 
         fun arm(keyIndex: Int, strength: Float, index: Int, reason: String) {
             armedKey = keyIndex
             armStrength = strength
             armedAtIndex = index
+            armPoint = points[index]
+            armDwell = reason == "滞留" || reason == "開始" || reason == "乗換"
+            // 接近方向（武装点の少し手前→武装点）。フリック方向判定で
+            // 接近の継続（移動）と方向転換後の変位（フリック）を分けるため。
+            val before = points[max(0, index - 3)]
+            approachX = points[index].x - before.x
+            approachY = points[index].y - before.y
             armEvents.add(ArmEvent(keyIndex, centers[keyIndex].x, centers[keyIndex].y, strength))
             debug.add("武装:${KanaLayout.keys[keyIndex].label}(${fmt(strength)},$reason)")
         }
@@ -109,7 +121,32 @@ class GlideSegmenter(
                 val dx = p.x - center.x
                 val dy = p.y - center.y
                 val dist = hypot(dx, dy)
-                if (dist > flickThreshold) {
+                // 武装点は最接近点で更新する（速度の谷＝方向転換点に寄せる）
+                val ap = armPoint
+                if (ap != null && center.distanceTo(p) < center.distanceTo(ap)) {
+                    armPoint = p
+                    armedAtIndex = i
+                }
+                // フリック変位は中心ではなく武装点（谷）から測る。
+                // 接近方向と同方向の継続は移動として扱い、滞留なしでは
+                // 大きく離れるまでロックしない（て→と、ふ→へ の誤読対策）。
+                val base = armPoint ?: p
+                val fx = p.x - base.x
+                val fy = p.y - base.y
+                val flickDist = hypot(fx, fy)
+                val approachLen = hypot(approachX, approachY)
+                val cosApproach = if (approachLen > 4f && flickDist > 0f) {
+                    (fx * approachX + fy * approachY) / (flickDist * approachLen)
+                } else {
+                    0f
+                }
+                val isApproachContinuation = !armDwell && cosApproach > 0.75f
+                val lockThreshold = if (isApproachContinuation) {
+                    pitch * 0.6f
+                } else {
+                    flickThreshold
+                }
+                if (flickDist > lockThreshold && dist > flickThreshold * 0.7f) {
                     // 母音早期ロック（ラッチ解除）。以降は移動として扱う
                     val def = KanaLayout.keys[armed]
                     if (def.isDakutenKey) {
@@ -118,7 +155,7 @@ class GlideSegmenter(
                         lastLockDirection = null
                         lastCommitTime = p.t
                     } else {
-                        val dir = flickDirection(points, armedAtIndex, i, center, dx, dy)
+                        val dir = flickDirection(points, armedAtIndex, i, center, fx, fy)
                         val kana = def.kana(dir) ?: def.center ?: ""
                         if (kana.isNotEmpty()) {
                             commitKana(kana, armStrength, armed, p.t)
@@ -131,6 +168,7 @@ class GlideSegmenter(
                     exitedLockedKey = false
                     milestoneKey = null
                     armedKey = null
+                    armPoint = null
                     continue
                 }
                 // 別のキーが強く武装されたら、前のキーはア段として確定して乗り換える
@@ -270,20 +308,30 @@ class GlideSegmenter(
         val dwellMs = dwellTime(points, i, near)
         val turn = turnAngle(points, i) > params.turnAngleDeg
 
-        val strong = isStart || dip || dwellMs >= params.dwellMs || turn
+        val hasDwell = dwellMs >= params.dwellMs
+        // 通過時の減速・方向転換だけでは強武装にしない。
+        // 滞留があるか、速度の谷が深い場合だけ強くする（通過誤認対策）。
+        val dipStrong = dip && isDeepSpeedDip(points, speeds, i)
+        val strong = isStart || hasDwell || dipStrong ||
+            (dip && turn && dwellMs >= params.dwellMs / 2)
         if (strong && !sameAsLocked) {
             var strength = 0.55f + 0.2f * closeness
             if (dip) strength += 0.1f
-            if (dwellMs >= params.dwellMs) strength += 0.1f
+            if (hasDwell) strength += 0.1f
             if (turn) strength += 0.05f
             if (isStart) strength = max(strength, 0.8f)
             val reason = when {
                 isStart -> "開始"
+                hasDwell -> "滞留"
                 dip -> "減速"
-                dwellMs >= params.dwellMs -> "滞留"
                 else -> "方向転換"
             }
             return Triple(near, min(strength, 0.98f), reason)
+        }
+        // 減速・方向転換はあるが滞留が弱い通過は、弱い証拠として代替に回す
+        if (allowWeak && !sameAsLocked && (dip || turn) && dist < armRadius) {
+            val strength = 0.4f + 0.12f * closeness
+            return Triple(near, strength, "通過減速弱")
         }
         if (allowWeak && !sameAsLocked && dist < weakArmRadius) {
             // 通過候補: 弱い証拠として代替に回す
@@ -336,6 +384,17 @@ class GlideSegmenter(
             j--
         }
         return peak > 0.25f && speeds[i] < peak * params.speedDipRatio
+    }
+
+    /** 深い速度の谷: 直前ピークの38%以下まで落ちているか。 */
+    private fun isDeepSpeedDip(points: List<StrokePoint>, speeds: FloatArray, i: Int): Boolean {
+        var peak = 0f
+        var j = i - 1
+        while (j >= 0 && points[i].t - points[j].t <= 200L) {
+            peak = max(peak, speeds[j])
+            j--
+        }
+        return peak > 0.25f && speeds[i] < peak * 0.38f
     }
 
     /** i以降、キー中心の武装半径内に留まる時間(ms)。 */

@@ -53,6 +53,9 @@ class GestureController(logDir: File? = null) {
         private set
     var modeText by mutableStateOf("待機中")
         private set
+    /** あa1キーのモード表示（英数入力は未実装、表示のみ切り替わる）。 */
+    var modeLabel by mutableStateOf("あ")
+        private set
 
     private var keyboardWidth = 0f
     private var keyboardHeight = 0f
@@ -82,15 +85,17 @@ class GestureController(logDir: File? = null) {
         keyboardHeight = height
     }
 
-    private val colWidth: Float get() = if (keyboardWidth > 0) keyboardWidth / 4f else 1f
+    // 5列レイアウト: 左列=機能、中央3列=仮名、右列=機能
+    private val colWidth: Float get() = if (keyboardWidth > 0) keyboardWidth / 5f else 1f
     private val rowHeight: Float get() = if (keyboardHeight > 0) keyboardHeight / 4f else 1f
     private val pitch: Float get() = (colWidth + rowHeight) / 2f
 
     private fun centers(): List<Vec> = KanaLayout.keys.map { key ->
-        Vec((key.col + 0.5f) * colWidth, (key.row + 0.5f) * rowHeight)
+        // 仮名キーは左の機能列の分だけ1列右にずれる
+        Vec((key.col + 1.5f) * colWidth, (key.row + 0.5f) * rowHeight)
     }
 
-    private fun colOf(x: Float): Int = (x / colWidth).toInt().coerceIn(0, 3)
+    private fun colOf(x: Float): Int = (x / colWidth).toInt().coerceIn(0, 4)
     private fun rowOf(y: Float): Int = (y / rowHeight).toInt().coerceIn(0, 3)
 
     fun onPointerDown(id: Long, x: Float, y: Float, t: Long) {
@@ -112,7 +117,11 @@ class GestureController(logDir: File? = null) {
             trailPoints = listOf(track.startPoint)
             armDots = emptyList()
         }
-        armedKeyIndex = KanaLayout.keyAt(track.startCol, track.startRow)?.index
+        armedKeyIndex = if (track.startCol in 1..3) {
+            KanaLayout.keyAt(track.startCol - 1, track.startRow)?.index
+        } else {
+            null
+        }
     }
 
     fun onPointerMove(id: Long, x: Float, y: Float, t: Long) {
@@ -144,7 +153,8 @@ class GestureController(logDir: File? = null) {
         track.points.add(StrokePoint(x, y, t))
         armedKeyIndex = null
         when {
-            track.startCol == 3 -> complete(track.seq) { doFunctionKey(track.startRow) }
+            track.startCol == 0 || track.startCol == 4 ->
+                complete(track.seq) { doFunctionKey(track.startCol, track.startRow) }
             track.isGlide -> complete(track.seq) { commitGlide(track) }
             else -> complete(track.seq) { commitFlick(track) }
         }
@@ -204,7 +214,7 @@ class GestureController(logDir: File? = null) {
     }
 
     private fun commitFlick(track: PointerTrack) {
-        val key = KanaLayout.keyAt(track.startCol, track.startRow) ?: return
+        val key = KanaLayout.keyAt(track.startCol - 1, track.startRow) ?: return
         if (key.isDakutenKey) {
             composing.applyDakutenToLast()
             debugText = "゛小適用"
@@ -242,13 +252,36 @@ class GestureController(logDir: File? = null) {
         logCount = strokeLog.count
     }
 
-    private fun doFunctionKey(row: Int) {
-        when (row) {
-            0 -> { composing.backspace(); debugText = "削除" }
-            1 -> { composing.appendSegment(" "); debugText = "空白" }
-            2 -> { composing.appendSegment("\n"); debugText = "改行" }
-            3 -> { composing.clear(); debugText = "クリア" }
+    private fun doFunctionKey(col: Int, row: Int) {
+        if (col == 0) {
+            // 左列: ↩ / ◀ / 記 / あa1
+            when (row) {
+                0 -> { composing.undo(); debugText = "取り消し" }
+                1 -> { composing.cursorLeft(); debugText = "カーソル左" }
+                2 -> { toggleSettings(); debugText = "設定" }
+                3 -> {
+                    modeLabel = when (modeLabel) {
+                        "あ" -> "a"
+                        "a" -> "1"
+                        else -> "あ"
+                    }
+                    debugText = "モード: $modeLabel（英数入力は未実装）"
+                }
+            }
+        } else {
+            // 右列: 削除 / ▶ / 空白 / 改行
+            when (row) {
+                0 -> { composing.backspace(); debugText = "削除" }
+                1 -> { composing.cursorRight(); debugText = "カーソル右" }
+                2 -> { composing.appendSegment(" "); debugText = "空白" }
+                3 -> { composing.appendSegment("\n"); debugText = "改行" }
+            }
         }
+    }
+
+    fun clearText() {
+        composing.clear()
+        debugText = "クリア"
     }
 
     /** 候補チップのタップ。なぞり中（ライブ候補）は確定前なので無視する。 */

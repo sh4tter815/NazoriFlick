@@ -23,7 +23,7 @@ android {
     // 正式配布時は必ず別鍵にすること。
     signingConfigs {
         create("debugFixed") {
-            val ksFile = layout.buildDirectory.file("debug.keystore").get().asFile
+            val ksFile = file("build/debug.keystore")
             val certPem = file("debug-signing/cert.pem")
             val keyPem = file("debug-signing/key.pem")
             if (certPem.exists() && keyPem.exists()) {

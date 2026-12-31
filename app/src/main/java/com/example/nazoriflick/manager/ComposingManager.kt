@@ -14,50 +14,101 @@ data class Segment(
 /**
  * 確定テキストとセグメント列の管理だけをする。
  * 候補チップのタップで直前セグメントを置換できる。
+ * ↩（直前セグメント取り消し）用の履歴と、◀▶用のカーソル位置を持つ。
  */
 class ComposingManager {
     var segments by mutableStateOf<List<Segment>>(emptyList())
         private set
 
+    /** カーソル位置（文字数）。null は末尾。 */
+    var cursor by mutableStateOf<Int?>(null)
+        private set
+
+    private val history = mutableListOf<List<Segment>>()
+
     val text: String get() = segments.joinToString("") { it.text }
+
+    val cursorPos: Int get() = (cursor ?: text.length).coerceIn(0, text.length)
 
     val lastAlternatives: List<String>
         get() = segments.lastOrNull()?.alternatives ?: emptyList()
 
+    private fun snapshot() {
+        history.add(segments)
+        if (history.size > 50) history.removeAt(0)
+    }
+
     fun appendSegment(text: String, alternatives: List<String> = listOf(text)) {
         if (text.isEmpty()) return
+        snapshot()
         val alts = (listOf(text) + alternatives).distinct()
-        segments = segments + Segment(text, alts)
+        val pos = cursorPos
+        if (pos >= this.text.length) {
+            segments = segments + Segment(text, alts)
+            cursor = null
+        } else {
+            val before = this.text.substring(0, pos)
+            val after = this.text.substring(pos)
+            segments = listOfNotNull(
+                if (before.isNotEmpty()) Segment(before, listOf(before)) else null,
+                Segment(text, alts),
+                if (after.isNotEmpty()) Segment(after, listOf(after)) else null,
+            )
+            cursor = pos + text.length
+        }
     }
 
     /** 直前セグメントを候補で置換する。 */
     fun replaceLastSegment(reading: String) {
         val last = segments.lastOrNull() ?: return
         if (reading == last.text) return
+        snapshot()
         segments = segments.dropLast(1) + last.copy(text = reading)
+        cursor = null
     }
 
-    /** 直前1文字を削除する。 */
+    /** カーソル直前1文字を削除する。 */
     fun backspace() {
-        val last = segments.lastOrNull() ?: return
-        val trimmed = last.text.dropLast(1)
-        segments = if (trimmed.isEmpty()) {
-            segments.dropLast(1)
-        } else {
-            segments.dropLast(1) + Segment(trimmed, listOf(trimmed))
-        }
+        val pos = cursorPos
+        if (pos == 0) return
+        snapshot()
+        val newText = text.removeRange(pos - 1, pos)
+        segments = if (newText.isEmpty()) emptyList() else listOf(Segment(newText, listOf(newText)))
+        cursor = if (pos - 1 >= newText.length) null else pos - 1
     }
 
     fun clear() {
+        if (segments.isEmpty()) return
+        snapshot()
         segments = emptyList()
+        cursor = null
+    }
+
+    /** ↩: 直前の入力操作を取り消す。 */
+    fun undo() {
+        val prev = history.removeLastOrNull() ?: return
+        segments = prev
+        cursor = null
+    }
+
+    fun cursorLeft() {
+        cursor = (cursorPos - 1).coerceAtLeast(0)
+    }
+
+    fun cursorRight() {
+        val pos = cursorPos + 1
+        cursor = if (pos >= text.length) null else pos
     }
 
     /** ゛小キー: 直前文字に濁点・半濁点・小書きを循環適用する。 */
     fun applyDakutenToLast() {
-        val last = segments.lastOrNull() ?: return
-        if (last.text.isEmpty()) return
-        val lastChar = last.text.takeLast(1)
-        val replaced = last.text.dropLast(1) + KanaLayout.applyDakuten(lastChar)
-        segments = segments.dropLast(1) + Segment(replaced, listOf(replaced))
+        val pos = cursorPos
+        if (pos == 0) return
+        snapshot()
+        val lastChar = text.substring(pos - 1, pos)
+        val newText = text.substring(0, pos - 1) +
+            KanaLayout.applyDakuten(lastChar) + text.substring(pos)
+        segments = listOf(Segment(newText, listOf(newText)))
+        cursor = if (pos >= newText.length) null else pos
     }
 }

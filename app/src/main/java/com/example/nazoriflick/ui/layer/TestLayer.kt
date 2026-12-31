@@ -51,6 +51,7 @@ fun TestLayer(controller: GestureController) {
             } else {
                 SmallButton("お題開始") { controller.startTestMode() }
             }
+            SmallButton("クリア") { controller.clearText() }
             SmallButton("設定") { controller.toggleSettings() }
             SmallButton("ログ共有(${controller.logCount})") {
                 val intent = Intent(Intent.ACTION_SEND).apply {

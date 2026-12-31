@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,9 +30,10 @@ import com.example.nazoriflick.ui.layer.TestLayer
 
 /**
  * 画面合成専用（Merge）。判定ロジックは書かない。
- * 上部55%: 確定テキスト＋ライブプレビュー、候補バー、お題/ログ操作、
- *          デバッグ情報、設定スライダー（折りたたみ）。
- * 下部45%: テンキー（通常キーボードサイズ、軌道オーバーレイ付き）。
+ * 上部: 確定テキスト＋ライブプレビュー、候補バー、お題/ログ操作、
+ *       デバッグ情報、設定スライダー（折りたたみ）。
+ * 下部: テンキー（Gboard相当サイズ、キー高さ約55dp×4段、軌道オーバーレイ付き）。
+ * ステータスバー/ナビゲーションバーに被らないよう safeDrawing insets を入れる。
  */
 @Composable
 fun KeyboardMerge(controller: GestureController) {
@@ -40,11 +44,15 @@ fun KeyboardMerge(controller: GestureController) {
         controller.composing.lastAlternatives
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.55f)
+                .weight(1f)
                 .background(Color.White)
                 .verticalScroll(rememberScrollState()),
         ) {
@@ -56,7 +64,15 @@ fun KeyboardMerge(controller: GestureController) {
                     .padding(12.dp),
             ) {
                 val text = buildAnnotatedString {
-                    append(controller.composing.text)
+                    val fullText = controller.composing.text
+                    val cursorPos = controller.composing.cursorPos
+                    append(fullText.substring(0, cursorPos))
+                    if (controller.composing.cursor != null) {
+                        withStyle(SpanStyle(color = Color(0xFF1565C0), fontWeight = FontWeight.Bold)) {
+                            append("|")
+                        }
+                    }
+                    append(fullText.substring(cursorPos))
                     if (controller.liveReading.isNotEmpty()) {
                         withStyle(SpanStyle(color = Color(0xFFFF7043), fontWeight = FontWeight.Bold)) {
                             append(controller.liveReading)
@@ -64,7 +80,7 @@ fun KeyboardMerge(controller: GestureController) {
                     }
                     if (controller.composing.text.isEmpty() && controller.liveReading.isEmpty()) {
                         withStyle(SpanStyle(color = Color(0xFF90A4AE))) {
-                            append("ここに仮名が出る（漢字変換なし試作 v0.2）")
+                            append("ここに仮名が出る（漢字変換なし試作 v0.2.1）")
                         }
                     }
                 }
@@ -110,7 +126,7 @@ fun KeyboardMerge(controller: GestureController) {
             controller = controller,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.45f),
+                .height(224.dp),
         )
     }
 }

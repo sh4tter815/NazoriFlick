@@ -60,16 +60,21 @@ object CandidateRanker {
             if (current == null || score > current) scores[reading] = score
         }
 
-        fun offerWithBonus(reading: String, penalty: Float) {
-            offer(reading, WordList.bonus(reading) - penalty)
+        // 軌跡証拠の重みを辞書ボーナスより大きくし、生読みに近い候補を
+        // 原則上位に置く。辞書語は編集距離が近い場合だけ浮上する。
+        val evidenceBonus = evidence.sumOf { it.strength.toDouble() }.toFloat() * 0.85f
+
+        fun offerWithBonus(reading: String, penalty: Float, evBonus: Float = evidenceBonus) {
+            offer(reading, evBonus + WordList.bonus(reading) * 0.45f - penalty)
         }
 
         // 本線と軌跡通りは必ず残す
         offerWithBonus(base, 0f)
         if (exact != base) {
             // 弱い文字を全部入れるペナルティ（弱いほど大きい）
-            val penalty = weak.sumOf { (1.0 - it.strength).toDouble() }.toFloat() * 0.55f
-            offerWithBonus(exact, penalty)
+            val penalty = weak.sumOf { (1.0 - it.strength).toDouble() }.toFloat() * 0.9f
+            val weakBonus = weak.sumOf { it.strength.toDouble() }.toFloat() * 0.5f
+            offerWithBonus(exact, penalty, evidenceBonus + weakBonus)
         }
 
         // 弱い文字の部分挿入（通過候補の一部だけ本物だった場合）
@@ -80,7 +85,7 @@ object CandidateRanker {
             for (subset in subsets) {
                 if (subset.size == weak.size) continue
                 val variant = insertWeak(base, weak, subset)
-                val penalty = subset.sumOf { (1.0 - weak[it].strength).toDouble() }.toFloat() * 0.55f
+                val penalty = subset.sumOf { (1.0 - weak[it].strength).toDouble() }.toFloat() * 0.9f
                 offerWithBonus(variant, penalty)
             }
         }
@@ -89,7 +94,7 @@ object CandidateRanker {
         for (i in evidence.indices) {
             val variant = evidence.filterIndexed { idx, _ -> idx != i }
                 .joinToString("") { it.kana }
-            offerWithBonus(variant, evidence[i].strength * 1.1f)
+            offerWithBonus(variant, evidence[i].strength * 1.8f)
         }
         val droppable = evidence.indices.filter { evidence[it].strength < 0.7f }
         for (a in droppable.indices) {
@@ -97,7 +102,7 @@ object CandidateRanker {
                 val drop = setOf(droppable[a], droppable[b])
                 val variant = evidence.filterIndexed { idx, _ -> idx !in drop }
                     .joinToString("") { it.kana }
-                val penalty = drop.sumOf { evidence[it].strength.toDouble() }.toFloat() * 1.1f
+                val penalty = drop.sumOf { evidence[it].strength.toDouble() }.toFloat() * 1.8f
                 offerWithBonus(variant, penalty)
             }
         }
@@ -105,7 +110,7 @@ object CandidateRanker {
         // 小書き圧縮・展開（しよ→しょ、つ→っ、しょ→しよ等）
         for (seed in listOf(base, exact).distinct()) {
             for (variant in compressionVariants(seed)) {
-                offerWithBonus(variant, 0.25f)
+                offerWithBonus(variant, 0.45f)
             }
         }
 
@@ -115,16 +120,19 @@ object CandidateRanker {
         for (seed in seeds) {
             for ((variant, cost) in editVariants(seed)) {
                 if (WordList.contains(variant)) {
-                    offerWithBonus(variant, cost)
+                    offerWithBonus(variant, cost * 1.8f)
                 }
             }
         }
         // 手書き単語リストとの重み付き編集距離（辞書未ロード時や断片向け）
+        // 編集距離の上限は読み長に対する割合で制限する
+        // （おとへしき→あたらしい のような遠い頻出語を浮上させない）
+        val distCap = max(0.9f, base.length * 0.35f)
         for (word in WordList.words) {
-            if (abs(word.length - base.length) > 3) continue
+            if (abs(word.length - base.length) > 2) continue
             val dist = weightedEditDistance(base, word)
-            if (dist in 0.01f..2.2f) {
-                offer(word, WordList.bonus(word) - dist * 0.75f)
+            if (dist in 0.01f..distCap) {
+                offer(word, evidenceBonus + WordList.bonus(word) * 0.45f - dist * 1.6f)
             }
         }
 

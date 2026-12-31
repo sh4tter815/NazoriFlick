@@ -14,18 +14,26 @@ import com.example.nazoriflick.controller.GestureController
 import com.example.nazoriflick.engine.KanaLayout
 import com.example.nazoriflick.ui.component.KeyComponent
 
-private val functionLabels = listOf("⌫削除", "空白", "改行", "クリア")
+private val rightFunctionLabels = listOf("⌫削除", "▶", "空白", "改行")
 
 /**
- * テンキー表示＋タッチ受付。
+ * テンキー表示＋タッチ受付。Gboard方式の5列レイアウト:
+ * 左列=機能（↩/◀/記/あa1）、中央3列=仮名テンキー、右列=機能（削除/▶/空白/改行）。
  * キー表示は KeyComponent の格子、タッチは全面オーバーレイで一括受付し
  * GestureController へ渡す（複数ポインタ同時タッチ対応）。
+ * キー中心座標は GestureController 側で同じ5列格子から計算する。
  */
 @Composable
 fun TenkeyLayer(
     controller: GestureController,
     modifier: Modifier = Modifier,
 ) {
+    val leftFunctionLabels = listOf(
+        "↩",
+        "◀",
+        "記",
+        if (controller.modeLabel == "あ") "あa1" else controller.modeLabel,
+    )
     Box(
         modifier = modifier
             .background(Color(0xFFCFD8DC))
@@ -36,6 +44,14 @@ fun TenkeyLayer(
         Column(modifier = Modifier.fillMaxSize()) {
             for (row in 0..3) {
                 Row(modifier = Modifier.weight(1f)) {
+                    KeyComponent(
+                        label = leftFunctionLabels[row],
+                        hint = "",
+                        armed = (row == 2 && controller.showSettings) ||
+                            (row == 3 && controller.modeLabel != "あ"),
+                        isFunction = true,
+                        modifier = Modifier.weight(1f),
+                    )
                     for (col in 0..2) {
                         val key = KanaLayout.keyAt(col, row)
                         KeyComponent(
@@ -47,7 +63,7 @@ fun TenkeyLayer(
                         )
                     }
                     KeyComponent(
-                        label = functionLabels[row],
+                        label = rightFunctionLabels[row],
                         hint = "",
                         armed = false,
                         isFunction = true,

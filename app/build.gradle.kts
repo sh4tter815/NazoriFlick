@@ -40,11 +40,11 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugFixed")
+            // signingConfig = signingConfigs.getByName("debugFixed") // 切り分け中
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debugFixed")
+            // signingConfig = signingConfigs.getByName("debugFixed") // 切り分け中
         }
     }
     compileOptions {

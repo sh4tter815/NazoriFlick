@@ -24,8 +24,9 @@ import kotlin.math.min
  *   候補生成の挿入代替としてのみ保持する（通過誤認対策）。
  * - 確定直後の不応期の間は弱い通過武装を拾わない（二重カウント防止）。
  * - 同方向連続（け→せ）は位置マイルストーンで切る。
- * - ゛小キーはなぞりでは武装しない（通過誤反応防止）。濁点・半濁点・
- *   小文字は清音・大文字のまま打ち、候補生成の辞書補正で付ける。
+ * - ゛小キーはなぞり中も武装し、直前仮名に濁点・半濁点・小書きを
+ *   循環適用する。弱い通過では適用せず、強武装した場合だけ効かせる。
+ *   辞書補正バリアントも併用する。
  */
 class GlideSegmenter(
     private val centers: List<Vec>, // KanaLayout.keys と同じ順序
@@ -84,9 +85,28 @@ class GlideSegmenter(
             lastCommitTime = t
         }
 
+        /** ゛小キー確定: 本線の直前仮名に濁点・半濁点・小書きを循環適用する。 */
+        fun applyDakutenToEvidence(strength: Float, t: Long) {
+            if (isWeak(strength) || evidence.isEmpty()) {
+                debug.add("゛小: 適用なし(${fmt(strength)})")
+                return
+            }
+            val last = evidence.last()
+            val converted = KanaLayout.applyDakuten(last.kana)
+            evidence[evidence.lastIndex] = last.copy(kana = converted)
+            debug.add("゛小適用→$converted")
+            lastCommitTime = t
+        }
+
         fun commitArmedAsADan(t: Long) {
             val k = armedKey ?: return
             val def = KanaLayout.keys[k]
+            if (def.isDakutenKey) {
+                applyDakutenToEvidence(armStrength, t)
+                armedKey = null
+                armPoint = null
+                return
+            }
             def.center?.let {
                 commitKana(it, armStrength, k, t, isADanTap = true)
                 val mark = if (isWeak(armStrength)) "弱" else ""
@@ -127,6 +147,16 @@ class GlideSegmenter(
             val def = KanaLayout.keys[armed]
             val flickDist = hypot(fx, fy)
             val dir = directionOf(fx, fy)
+            if (def.isDakutenKey) {
+                applyDakutenToEvidence(armStrength, p.t)
+                lastLockedKey = armed
+                lastLockDirection = dir
+                exitedLockedKey = false
+                milestoneKey = null
+                armedKey = null
+                armPoint = null
+                return
+            }
             val kana = def.kana(dir) ?: def.center ?: ""
             if (kana.isNotEmpty()) {
                 val dirLen = flickDist.coerceAtLeast(1f)
@@ -157,8 +187,7 @@ class GlideSegmenter(
             // 移動先の隣キーを「開始」として誤武装する（さかさま→きしま対策）。
             if (i == 0 && armedKey == null) {
                 val near = nearestKey(p)
-                if (near != null && !KanaLayout.keys[near].isDakutenKey &&
-                    centers[near].distanceTo(p) < pitch * 0.75f
+                if (near != null && centers[near].distanceTo(p) < pitch * 0.75f
                 ) {
                     arm(near, 0.8f, i, "開始")
                     continue
@@ -216,7 +245,6 @@ class GlideSegmenter(
                 // 速い通過だけでは拾わず、減速・滞留・終端付近のいずれかを求める。
                 val nearKey = nearestKey(p)
                 if (nearKey != null && nearKey != armed &&
-                    !KanaLayout.keys[nearKey].isDakutenKey &&
                     gridDist(armed, nearKey) >= 2 &&
                     centers[nearKey].distanceTo(p) < armRadius &&
                     (isSpeedDip(points, speeds, i) ||
@@ -275,7 +303,7 @@ class GlideSegmenter(
                                     isSpeedDip(points, speeds, ci))
                         val def = KanaLayout.keys[mk]
                         val kana = def.kana(lockDir)
-                        if (hasMilestoneEvidence && !def.isDakutenKey && kana != null) {
+                        if (hasMilestoneEvidence && kana != null) {
                             // 同方向連続は意図的な動きなので本線に入れる
                             evidence.add(EvidenceKana(kana, 0.62f, mk))
                             armEvents.add(ArmEvent(mk, c.x, c.y, 0.62f))
@@ -291,7 +319,6 @@ class GlideSegmenter(
                 if (lockDir != null && mk == null) {
                     val near = nearestKey(p)
                     if (near != null && near != lastLockedKey &&
-                        !KanaLayout.keys[near].isDakutenKey &&
                         centers[near].distanceTo(p) < weakArmRadius
                     ) {
                         milestoneKey = near
@@ -305,7 +332,6 @@ class GlideSegmenter(
                 val nearFar = nearestKey(p)
                 val lockedKey = lastLockedKey
                 if (nearFar != null && lockedKey != null && nearFar != lockedKey &&
-                    !KanaLayout.keys[nearFar].isDakutenKey &&
                     gridDist(lockedKey, nearFar) >= 2 &&
                     centers[nearFar].distanceTo(p) < armRadius &&
                     (isSpeedDip(points, speeds, i) ||
@@ -337,7 +363,7 @@ class GlideSegmenter(
         val last = points.last()
         val terminalKey = nearestKey(last)
         val armedAtEnd = armedKey
-        if (terminalKey != null && !KanaLayout.keys[terminalKey].isDakutenKey &&
+        if (terminalKey != null &&
             centers[terminalKey].distanceTo(last) < pitch * 0.75f
         ) {
             if (armedAtEnd != null && terminalKey != armedAtEnd &&
@@ -399,7 +425,7 @@ class GlideSegmenter(
     ): Triple<Int, Float, String>? {
         val p = points[i]
         val near = nearestKey(p) ?: return null
-        if (KanaLayout.keys[near].isDakutenKey) return null
+        val isDakuten = KanaLayout.keys[near].isDakutenKey
         val dist = centers[near].distanceTo(p)
         if (dist > armRadius) return null
         // ロック直後の同キー再武装は、離脱か強い信号があるまで抑える（ヒステリシス）
@@ -436,6 +462,8 @@ class GlideSegmenter(
             }
             return Triple(near, min(strength, 0.98f), reason)
         }
+        // ゛小キーは弱い通過では武装しない（誤適用防止）
+        if (isDakuten) return null
         // 減速・方向転換はあるが滞留が弱い通過は、弱い証拠として代替に回す
         if (allowWeak && !sameAsLocked && (dip || turn) && dist < armRadius) {
             val strength = 0.4f + 0.12f * closeness

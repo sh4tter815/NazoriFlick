@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import com.example.nazoriflick.controller.GestureController
-import com.example.nazoriflick.engine.GodanLayout
 import com.example.nazoriflick.engine.KanaLayout
 import com.example.nazoriflick.ui.component.KeyComponent
 
@@ -29,18 +28,8 @@ fun TenkeyLayer(
     controller: GestureController,
     modifier: Modifier = Modifier,
 ) {
-    val godan = controller.godanMode
-    val leftFunctionLabels = if (godan) {
-        listOf("↩", "◀", "記", "空白", "かな")
-    } else {
-        listOf("↩", "◀", "記", "GODAN")
-    }
-    val rightLabels = if (godan) {
-        listOf("⌫削除", "▶", "、", "改行", "空白")
-    } else {
-        rightFunctionLabels
-    }
-    val rowCount = if (godan) 5 else 4
+    val leftFunctionLabels = listOf("↩", "◀", "記", "あa1")
+    val rowCount = 4
     Box(
         modifier = modifier
             .background(Color(0xFFCFD8DC))
@@ -59,30 +48,18 @@ fun TenkeyLayer(
                         modifier = Modifier.weight(1f),
                     )
                     for (col in 0..2) {
-                        if (godan) {
-                            val key = GodanLayout.keyAt(col, row)
-                            KeyComponent(
-                                label = key?.label ?: "",
-                                hint = key?.hint ?: "",
-                                armed = key != null &&
-                                    controller.armedGodanIndex == key.index,
-                                isFunction = key?.isSeparator == true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            val key = KanaLayout.keyAt(col, row)
-                            KeyComponent(
-                                label = key?.label ?: "",
-                                hint = key?.hint ?: "",
-                                armed = key != null &&
-                                    controller.armedKeyIndex == key.index,
-                                isFunction = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        val key = KanaLayout.keyAt(col, row)
+                        KeyComponent(
+                            label = key?.label ?: "",
+                            hint = key?.hint ?: "",
+                            armed = key != null &&
+                                controller.armedKeyIndex == key.index,
+                            isFunction = false,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     KeyComponent(
-                        label = rightLabels[row],
+                        label = rightFunctionLabels[row],
                         hint = "",
                         armed = false,
                         isFunction = true,

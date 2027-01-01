@@ -70,26 +70,6 @@ class ComposingManager {
         cursor = null
     }
 
-    /** 直前セグメントのテキストと候補を更新する（GODANタップの単語バッファ用）。 */
-    fun updateLastSegment(text: String, alternatives: List<String>) {
-        if (segments.isEmpty() || text.isEmpty()) return
-        val alts = (listOf(text) + alternatives).distinct()
-        segments = segments.dropLast(1) + Segment(text, alts)
-        cursor = null
-    }
-
-    /**
-     * 区切りキー: 直前セグメントを最有力候補のまま確定する（文字は出さない）。
-     * 候補バーを空にして次の単語の入力を開始できる状態にする。
-     */
-    fun confirmLastSegment() {
-        val last = segments.lastOrNull() ?: return
-        if (last.alternatives.isEmpty()) return
-        snapshot()
-        segments = segments.dropLast(1) + Segment(last.text, emptyList())
-        cursor = null
-    }
-
     /** カーソル直前1文字を削除する。 */
     fun backspace() {
         val pos = cursorPos

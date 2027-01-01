@@ -42,7 +42,35 @@ fun SettingsLayer(controller: GestureController) {
             )
         }
 
-
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "回転ア段確定（一回転でア段）",
+                fontSize = 12.sp,
+                color = Color(0xFF37474F),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = params.rotationEnabled,
+                onCheckedChange = { controller.updateParams(params.copy(rotationEnabled = it)) },
+            )
+        }
+        ParamSlider(
+            label = "回転必要角度",
+            valueText = params.rotationAngleDeg.toInt().toString(),
+            value = params.rotationAngleDeg,
+            range = 180f..360f,
+            onChange = { controller.updateParams(params.copy(rotationAngleDeg = it)) },
+        )
+        ParamSlider(
+            label = "回転半径上限",
+            valueText = String.format("%.2f", params.rotationRadiusRatio),
+            value = params.rotationRadiusRatio,
+            range = 0.35f..0.75f,
+            onChange = { controller.updateParams(params.copy(rotationRadiusRatio = it)) },
+        )
 
         ParamSlider(
             label = "武装半径",

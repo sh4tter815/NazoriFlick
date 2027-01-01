@@ -27,6 +27,10 @@ import kotlin.math.min
  * - ゛小キーはなぞり中も武装し、直前仮名に濁点・半濁点・小書きを
  *   循環適用する。弱い通過では適用せず、強武装した場合だけ効かせる。
  *   辞書補正バリアントも併用する。
+ * - 回転ア段確定: キー中心まわりで指が一回転（角度累積±300度以上、
+ *   半径はキー範囲内）したらそのキーのア段を確定する。回転中は
+ *   そのキーを武装したままラッチし、他キーへの通過誤判定を抑える。
+ *   確定後はキー範囲を出るまで再発火しない。ア段タップ（離指）も併用可。
  */
 class GlideSegmenter(
     private val centers: List<Vec>, // KanaLayout.keys と同じ順序
@@ -61,6 +65,11 @@ class GlideSegmenter(
         var milestoneClosestIndex = 0
         var milestoneClosestDist = Float.MAX_VALUE
         var lastCommitTime = Long.MIN_VALUE / 2
+        // 回転ア段確定の状態
+        var rotKey: Int? = null          // 回転を数えているキー
+        var rotAccumDeg = 0f             // 角度累積(度、符号付き)
+        var rotPrevAngle: Float? = null  // 直前点の角度(rad)
+        var rotLatchedKey: Int? = null   // 確定済みで範囲外に出るまで再発火しないキー
 
         fun isWeak(strength: Float): Boolean = strength < params.weakStrengthCutoff
 
@@ -191,6 +200,95 @@ class GlideSegmenter(
                 ) {
                     arm(near, 0.8f, i, "開始")
                     continue
+                }
+            }
+
+            // 回転ア段確定: キー中心まわりの角度累積（unwrap）で一回転を検出する。
+            // 累積90度を超えたらそのキーを武装したままラッチし、母音ロックや
+            // 他キーへの乗り換えを止める（通過誤判定の抑制）。
+            if (params.rotationEnabled) {
+                val rotRadius = pitch * params.rotationRadiusRatio
+                val rotMinRadius = pitch * 0.15f
+                val latched = rotLatchedKey
+                if (latched != null && centers[latched].distanceTo(p) > rotRadius * 1.2f) {
+                    rotLatchedKey = null
+                }
+                val nearRot = nearestKey(p)
+                if (nearRot != null && nearRot == rotLatchedKey &&
+                    centers[nearRot].distanceTo(p) <= rotRadius
+                ) {
+                    // 確定済みキーの範囲内では再武装しない（二重確定防止）
+                    continue
+                }
+                if (nearRot != null && nearRot != rotLatchedKey) {
+                    val c = centers[nearRot]
+                    val dx = p.x - c.x
+                    val dy = p.y - c.y
+                    val dist = hypot(dx, dy)
+                    if (dist in rotMinRadius..rotRadius) {
+                        val angle = atan2(dy, dx)
+                        if (rotKey != nearRot) {
+                            rotKey = nearRot
+                            rotAccumDeg = 0f
+                            rotPrevAngle = angle
+                        } else {
+                            val prev = rotPrevAngle
+                            if (prev != null) {
+                                var delta = angle - prev
+                                while (delta > Math.PI) delta -= (2 * Math.PI).toFloat()
+                                while (delta < -Math.PI) delta += (2 * Math.PI).toFloat()
+                                val deltaDeg = Math.toDegrees(delta.toDouble()).toFloat()
+                                // サンプル間の跳びは数えない
+                                if (abs(deltaDeg) <= 120f) rotAccumDeg += deltaDeg
+                            }
+                            rotPrevAngle = angle
+                        }
+                        if (abs(rotAccumDeg) >= params.rotationAngleDeg) {
+                            if (armedKey != null && armedKey != nearRot) {
+                                commitArmedAsADan(p.t)
+                            }
+                            val def = KanaLayout.keys[nearRot]
+                            if (def.isDakutenKey) {
+                                applyDakutenToEvidence(0.85f, p.t)
+                                debug.add("回転ア段確定: ゛小")
+                            } else {
+                                def.center?.let {
+                                    commitKana(it, 0.85f, nearRot, p.t, isADanTap = true)
+                                    debug.add("回転ア段確定: ${def.label}($it)")
+                                }
+                            }
+                            armedKey = null
+                            armPoint = null
+                            lastLockedKey = nearRot
+                            lastLockDirection = FlickDirection.CENTER
+                            exitedLockedKey = false
+                            milestoneKey = null
+                            rotLatchedKey = nearRot
+                            rotKey = null
+                            rotAccumDeg = 0f
+                            rotPrevAngle = null
+                            continue
+                        }
+                        if (abs(rotAccumDeg) >= 90f) {
+                            // 回転中ラッチ: このキーを武装し続け、他判定を止める
+                            if (armedKey != nearRot) {
+                                if (armedKey != null) commitArmedAsADan(p.t)
+                                arm(nearRot, 0.85f, i, "回転")
+                            } else {
+                                armStrength = max(armStrength, 0.85f)
+                            }
+                            continue
+                        }
+                    } else if (dist > rotRadius) {
+                        if (rotKey == nearRot) {
+                            rotKey = null
+                            rotAccumDeg = 0f
+                            rotPrevAngle = null
+                        }
+                    } else {
+                        // 中心に近すぎる間は角度が不安定なので累積を止める
+                        rotPrevAngle = null
+                    }
                 }
             }
 

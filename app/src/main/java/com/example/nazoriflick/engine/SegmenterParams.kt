@@ -22,4 +22,10 @@ data class SegmenterParams(
     val refractoryMs: Long = 70L,
     /** これ未満の証拠強度は「弱い」として本線から外す。 */
     val weakStrengthCutoff: Float = 0.55f,
+    /** 回転ア段確定を使うか。キー中心まわりで一回転したらア段を確定する。 */
+    val rotationEnabled: Boolean = true,
+    /** 回転ア段確定に必要な累積角度(度)。どちら回りでもよい。 */
+    val rotationAngleDeg: Float = 300f,
+    /** 回転とみなす半径上限（pitch比）。キー中心からこの範囲内での回転だけ数える。 */
+    val rotationRadiusRatio: Float = 0.55f,
 )

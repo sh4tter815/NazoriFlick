@@ -52,6 +52,8 @@ class GlideSegmenter(
         var lastLockDirection: FlickDirection? = null
         var exitedLockedKey = true
         var milestoneKey: Int? = null
+        var milestoneClosestIndex = 0
+        var milestoneClosestDist = Float.MAX_VALUE
         var lastCommitTime = Long.MIN_VALUE / 2
 
         fun isWeak(strength: Float): Boolean = strength < params.weakStrengthCutoff
@@ -140,13 +142,23 @@ class GlideSegmenter(
                 } else {
                     0f
                 }
-                val isApproachContinuation = !armDwell && cosApproach > 0.75f
+                // 滞留武装でも、接近方向そのままの継続は移動/行き過ぎとして扱う
+                // （は中心で滞留して離したのに→フリックと読む誤読対策）
+                val isApproachContinuation = cosApproach > 0.75f
                 val lockThreshold = if (isApproachContinuation) {
                     pitch * 0.6f
                 } else {
                     flickThreshold
                 }
-                if (flickDist > lockThreshold && dist > flickThreshold * 0.7f) {
+                // ストローク終端の厳格化: 滞留武装したキーの変位が小さく、
+                // そのまま指が離れる場合はフリックにせずア段確定に回す
+                // （離指時の行き過ぎを母音と読まない）
+                val isStrokeEndDrift = armDwell &&
+                    flickDist < pitch * 0.6f &&
+                    points.last().t - p.t <= 60L
+                if (!isStrokeEndDrift &&
+                    flickDist > lockThreshold && dist > flickThreshold * 0.7f
+                ) {
                     // 母音早期ロック（ラッチ解除）。以降は移動として扱う
                     val def = KanaLayout.keys[armed]
                     if (def.isDakutenKey) {
@@ -184,6 +196,11 @@ class GlideSegmenter(
                 val mk = milestoneKey
                 if (lockDir != null && mk != null) {
                     val c = centers[mk]
+                    val distToMilestone = c.distanceTo(p)
+                    if (distToMilestone < milestoneClosestDist) {
+                        milestoneClosestDist = distToMilestone
+                        milestoneClosestIndex = i
+                    }
                     val along = when (lockDir) {
                         FlickDirection.LEFT -> c.x - p.x
                         FlickDirection.RIGHT -> p.x - c.x
@@ -192,9 +209,19 @@ class GlideSegmenter(
                         FlickDirection.CENTER -> 0f
                     }
                     if (along > flickThreshold) {
+                        // 同方向連続は厳格化: マイルストーンキー中心での
+                        // 滞留か速度の谷がある場合だけ出す。次キーへの移動で
+                        // 中心近くを通過しただけでは挿入しない
+                        // （か↓の後にらへ移動する途中のな通過で「の」が入る誤挿入対策）
+                        val ci = milestoneClosestIndex
+                        val hasMilestoneEvidence =
+                            dwellTime(points, ci, mk) >= params.dwellMs ||
+                                isDeepSpeedDip(points, speeds, ci) ||
+                                (isSpeedDip(points, speeds, ci) &&
+                                    turnAngle(points, ci) > params.turnAngleDeg)
                         val def = KanaLayout.keys[mk]
                         val kana = def.kana(lockDir)
-                        if (!def.isDakutenKey && kana != null) {
+                        if (hasMilestoneEvidence && !def.isDakutenKey && kana != null) {
                             // 同方向連続は意図的な動きなので本線に入れる
                             evidence.add(EvidenceKana(kana, 0.62f, mk))
                             armEvents.add(ArmEvent(mk, c.x, c.y, 0.62f))
@@ -213,6 +240,8 @@ class GlideSegmenter(
                         centers[near].distanceTo(p) < weakArmRadius
                     ) {
                         milestoneKey = near
+                        milestoneClosestIndex = i
+                        milestoneClosestDist = centers[near].distanceTo(p)
                     }
                 }
 

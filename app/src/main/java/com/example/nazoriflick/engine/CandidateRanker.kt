@@ -115,12 +115,21 @@ object CandidateRanker {
         }
 
         // 編集バリアント生成→辞書照合（置換・挿入・削除・転置）
-        // 本線・軌跡通り・圧縮形を種にする
-        val seeds = (listOf(base, exact) + compressionVariants(base)).distinct()
-        for (seed in seeds) {
+        // 本線・軌跡通り・圧縮形に加え、1文字削除形も種にする。
+        // 削除＋置換の複合（このへ→これは等）を拾うため。
+        val seeds = mutableListOf<Pair<String, Float>>()
+        seeds.add(base to 0f)
+        if (exact != base) seeds.add(exact to 0f)
+        for (variant in compressionVariants(base)) seeds.add(variant to 0.45f)
+        if (base.length in 3..10) {
+            for (i in base.indices) {
+                seeds.add(base.removeRange(i, i + 1) to 0.8f)
+            }
+        }
+        for ((seed, seedPenalty) in seeds.distinctBy { it.first }) {
             for ((variant, cost) in editVariants(seed)) {
                 if (WordList.contains(variant)) {
-                    offerWithBonus(variant, cost * 1.8f)
+                    offerWithBonus(variant, (cost + seedPenalty) * 1.8f)
                 }
             }
         }

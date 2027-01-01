@@ -30,17 +30,27 @@ android {
         applicationId = "com.example.nazoriflick"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
+    }
+
+    signingConfigs {
+        create("debugFixed") {
+            storeFile = debugKeystoreFile
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         debug {
-            // signingConfig = signingConfigs.getByName("debugFixed")
+            signingConfig = signingConfigs.getByName("debugFixed")
         }
         release {
             isMinifyEnabled = false
-            // signingConfig = signingConfigs.getByName("debugFixed")
+            signingConfig = signingConfigs.getByName("debugFixed")
         }
     }
     compileOptions {

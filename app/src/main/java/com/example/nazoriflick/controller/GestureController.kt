@@ -69,6 +69,7 @@ class GestureController(logDir: File? = null) {
     ) {
         val points = mutableListOf(startPoint)
         var pathLength = 0f
+        var maxDisp = 0f
         var flickMode = false
         var isGlide = false
     }
@@ -134,9 +135,14 @@ class GestureController(logDir: File? = null) {
             track.pathLength += d
         }
         track.points.add(point)
+        track.maxDisp = maxOf(track.maxDisp, point.distanceTo(track.startPoint))
         if (tracks.size == 1) {
             trailPoints = track.points.toList()
-            if (!track.flickMode && track.pathLength > pitch * 1.1f) {
+            // 短時間・小変位のタップは、軌跡長が伸びてもなぞりにしない
+            // （ア段タップがフリック化する誤読対策）
+            val isTapLike = t - track.startPoint.t <= 350L &&
+                track.maxDisp < pitch * 0.7f
+            if (!track.flickMode && !isTapLike && track.pathLength > pitch * 1.1f) {
                 track.isGlide = true
                 modeText = "片手なぞり"
                 // ライブ候補は80ms間隔にデバウンス（辞書照合で固まらないため）
@@ -224,7 +230,11 @@ class GestureController(logDir: File? = null) {
         val dx = end.x - track.startPoint.x
         val dy = end.y - track.startPoint.y
         val dist = hypot(dx, dy)
-        val direction = if (dist < pitch * 0.28f) {
+        // 離指位置がキー中心近傍、または変位が小さい場合は確実にア段。
+        // 開始直後の指の滑り・離指ドリフトをフリックと読まない。
+        val center = centers()[key.index]
+        val endNearCenter = hypot(end.x - center.x, end.y - center.y) < pitch * 0.42f
+        val direction = if (dist < pitch * 0.4f || endNearCenter) {
             FlickDirection.CENTER
         } else if (abs(dx) > abs(dy)) {
             if (dx < 0) FlickDirection.LEFT else FlickDirection.RIGHT

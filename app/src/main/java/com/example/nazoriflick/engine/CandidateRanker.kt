@@ -117,6 +117,25 @@ object CandidateRanker {
             }
         }
 
+        // ア段置換形: フリックと読まれた文字が実はア段訪問だった場合の代替。
+        // 次キーへの移動変位を母音と誤読しやすいため、同じキーのア段への
+        // 置換（最大3箇所同時）を安いペナルティで候補に残し、辞書で選ばせる。
+        val aDanPositions = evidence.indices.filter { i ->
+            val center = KanaLayout.keys[evidence[i].keyIndex].center
+            center != null && center != evidence[i].kana
+        }
+        if (aDanPositions.isNotEmpty() && aDanPositions.size <= 6) {
+            for (mask in 1 until (1 shl aDanPositions.size)) {
+                val chosen = aDanPositions.filterIndexed { j, _ -> mask and (1 shl j) != 0 }
+                if (chosen.size > 3) continue
+                val chars = evidence.map { it.kana }.toMutableList()
+                for (i in chosen) {
+                    chars[i] = KanaLayout.keys[evidence[i].keyIndex].center!!
+                }
+                offerWithBonus(chars.joinToString(""), chosen.size * 0.3f)
+            }
+        }
+
         // 編集バリアント生成→辞書照合（置換・挿入・削除・転置）
         // 本線・軌跡通り・圧縮形に加え、1文字削除形も種にする。
         // 削除＋置換の複合（このへ→これは等）を拾うため。

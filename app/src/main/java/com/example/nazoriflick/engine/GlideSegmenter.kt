@@ -111,6 +111,17 @@ class GlideSegmenter(
             val p = points[i]
             val inRefractory = p.t - lastCommitTime < params.refractoryMs
 
+            // ストローク開始点では最近傍キーを即武装する。
+            // 武装半径に入るまで待つと、中心から離れた位置で触れた場合に
+            // 移動先の隣キーを「開始」として誤武装する（さかさま→きしま対策）。
+            if (i == 0 && armedKey == null) {
+                val near = nearestKey(p)
+                if (near != null && centers[near].distanceTo(p) < pitch * 0.75f) {
+                    arm(near, 0.8f, i, "開始")
+                    continue
+                }
+            }
+
             // ロックしたキーから一度離れたか（ヒステリシス）
             val locked = lastLockedKey
             if (locked != null && centers[locked].distanceTo(p) > armRadius * 1.5f) {

@@ -42,6 +42,12 @@ class GestureController(logDir: File? = null) {
     /** AI解析（ONNXモデル）を使うか。デフォルトOFF＝ルールベース（ユーザー決定）。 */
     var useAi by mutableStateOf(false)
         private set
+    /**
+     * 区切りキー（旧゛小キー）の役割。true=単語区切り（SKKのシフト的役割、
+     * デフォルト）、false=従来の濁点・半濁点・小文字変換。
+     */
+    var dakutenKeyAsSeparator by mutableStateOf(true)
+        private set
     var logCount by mutableStateOf(0)
         private set
 
@@ -78,6 +84,9 @@ class GestureController(logDir: File? = null) {
         var maxDisp = 0f
         var flickMode = false
         var isGlide = false
+        /** 区切りで確定済みの点列の次位置（現在の単語の開始index）。 */
+        var segmentStartIndex = 0
+        var insideSeparator = false
     }
 
     private var lastLiveUpdateMs = 0L
@@ -151,6 +160,26 @@ class GestureController(logDir: File? = null) {
             if (!track.flickMode && !isTapLike && track.pathLength > pitch * 1.1f) {
                 track.isGlide = true
                 modeText = "片手なぞり"
+                // 区切りキー: なぞり中に区切キーへ入ったら、直前までの
+                // 最有力候補を確定して文章バッファへ積み、新しい単語を始める。
+                // 区切り自体は文字を出さない。
+                if (dakutenKeyAsSeparator) {
+                    val inSeparator = colOf(x) == 1 && rowOf(y) == 3
+                    if (inSeparator && !track.insideSeparator &&
+                        track.points.lastIndex - track.segmentStartIndex >= 3
+                    ) {
+                        val wordPoints = track.points.subList(
+                            track.segmentStartIndex,
+                            track.points.lastIndex,
+                        ).toList()
+                        commitGlide(track, wordPoints)
+                        debugText = "区切り: 直前の単語を確定 / $debugText"
+                        track.segmentStartIndex = track.points.lastIndex
+                        liveCandidates = emptyList()
+                        liveReading = ""
+                    }
+                    track.insideSeparator = inSeparator
+                }
                 // ライブ候補は80ms間隔にデバウンス（辞書照合で固まらないため）
                 if (t - lastLiveUpdateMs >= 80L) {
                     lastLiveUpdateMs = t
@@ -188,7 +217,13 @@ class GestureController(logDir: File? = null) {
     }
 
     private fun updateLiveGlide(track: PointerTrack) {
-        val result = GlideSegmenter(centers(), pitch, params).segment(track.points)
+        val wordPoints = track.points.subList(track.segmentStartIndex, track.points.size)
+        if (wordPoints.size < 2) {
+            liveCandidates = emptyList()
+            liveReading = ""
+            return
+        }
+        val result = GlideSegmenter(centers(), pitch, params).segment(wordPoints)
         liveCandidates = CandidateRanker.rank(result.evidence, result.weak)
         liveReading = liveCandidates.firstOrNull()?.reading ?: result.reading
         armDots = result.armEvents
@@ -196,13 +231,22 @@ class GestureController(logDir: File? = null) {
         debugText = result.debug.takeLast(6).joinToString(" / ")
     }
 
-    private fun commitGlide(track: PointerTrack) {
-        val result = GlideSegmenter(centers(), pitch, params).segment(track.points)
+    private fun commitGlide(
+        track: PointerTrack,
+        points: List<StrokePoint> =
+            track.points.subList(track.segmentStartIndex, track.points.size),
+    ) {
+        // 区切りで終わったストロークの残り（区切キー内だけ等）は確定しない
+        if (points.size < 3 && track.segmentStartIndex > 0) {
+            debugText = "区切り: 確定済み"
+            return
+        }
+        val result = GlideSegmenter(centers(), pitch, params).segment(points)
         val ruleCandidates = CandidateRanker.rank(result.evidence, result.weak)
         // AI解析: 成功したらAI候補を先頭に、ルール候補を後ろに併記する
         // （濁点未対応モデルの補完と、候補が空にならないため）。
         val ai = if (useAi) {
-            AiGlideManager.decode(track.points, colWidth, rowHeight)
+            AiGlideManager.decode(points, colWidth, rowHeight)
         } else {
             null
         }
@@ -238,7 +282,7 @@ class GestureController(logDir: File? = null) {
                 timestampMs = System.currentTimeMillis(),
                 type = "glide",
                 phrase = testMode.currentPhrase,
-                points = track.points.toList(),
+                points = points.toList(),
                 debug = result.debug + aiDebug,
                 reading = result.reading,
                 exactReading = result.exactReading,
@@ -249,7 +293,7 @@ class GestureController(logDir: File? = null) {
         )
         logCount = strokeLog.count
         armDots = result.armEvents
-        trailPoints = track.points.toList()
+        trailPoints = points.toList()
         if (candidates.isNotEmpty()) {
             composing.appendSegment(
                 candidates.first().reading,
@@ -262,8 +306,29 @@ class GestureController(logDir: File? = null) {
     private fun commitFlick(track: PointerTrack) {
         val key = KanaLayout.keyAt(track.startCol - 1, track.startRow) ?: return
         if (key.isDakutenKey) {
-            composing.applyDakutenToLast()
-            debugText = "゛小適用"
+            if (dakutenKeyAsSeparator) {
+                // 区切り: 直前セグメントを確定するだけ。文字は出さない
+                composing.confirmLastSegment()
+                debugText = "区切り: 直前の単語を確定"
+                strokeLog.add(
+                    StrokeLogEntry(
+                        timestampMs = System.currentTimeMillis(),
+                        type = "separator",
+                        phrase = testMode.currentPhrase,
+                        points = track.points.toList(),
+                        debug = listOf(debugText),
+                        reading = "",
+                        exactReading = "",
+                        candidates = emptyList(),
+                        keyboardWidth = keyboardWidth,
+                        keyboardHeight = keyboardHeight,
+                    ),
+                )
+                logCount = strokeLog.count
+            } else {
+                composing.applyDakutenToLast()
+                debugText = "゛小適用"
+            }
             return
         }
         val end = track.points.last()
@@ -344,6 +409,11 @@ class GestureController(logDir: File? = null) {
     fun updateUseAi(value: Boolean) {
         useAi = value
         debugText = if (value) "AI解析: ON" else "AI解析: OFF（ルールベース）"
+    }
+
+    fun updateDakutenKeyAsSeparator(value: Boolean) {
+        dakutenKeyAsSeparator = value
+        debugText = if (value) "区切キー: 単語区切り" else "区切キー: 濁点・小文字変換"
     }
 
     fun toggleSettings() {

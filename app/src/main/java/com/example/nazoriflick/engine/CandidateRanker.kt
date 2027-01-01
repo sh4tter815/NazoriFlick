@@ -17,7 +17,8 @@ data class KanaCandidate(
  * - 弱い通過文字は挿入代替として扱う。証拠が弱いほど挿入ペナルティが大きく、
  *   辞書に覆されやすい（さま/かなや の順位が滞留の強さで入れ替わる）。
  * - 編集操作: 削除（挿入誤認の取り消し）・置換（同行の母音違い/隣接行）・
- *   挿入（取りこぼし補完）・小書き圧縮（しよ→しょ、つ→っ等）を生成し、
+ *   挿入（取りこぼし補完）・小書き圧縮（しよ→しょ、つ→っ等）・
+ *   濁点/半濁点/小文字の複数箇所同時補正（はしよ→ばしょ等）を生成し、
  *   Mozc読み辞書＋手書き単語リストのボーナスで順位付けする。
  * - 辞書照合は「バリアント生成→ハッシュ照合」方式。数十万件の辞書でも高速。
  */
@@ -144,6 +145,21 @@ object CandidateRanker {
             }
         }
 
+        // 濁点・半濁点・小文字の辞書補正（はしよ→ばしょ、しようりやく→しょうりゃく）。
+        // なぞりでは゛小キーへ向かわず清音・大文字で打ち、複数箇所同時の
+        // 修飾バリアントを生成して辞書にある読みだけ残す。
+        // ペナルティは1箇所あたり軽くし、辞書語が先頭に来るバランスにする。
+        // 生読み自体が辞書語の場合は完全一致ボーナスで生読みが守られる。
+        val dictionaryOffered = mutableSetOf<String>()
+        for (seed in listOf(base, exact).distinct()) {
+            for ((variant, penalty) in modifierVariants(seed)) {
+                if (inDictionary(variant)) {
+                    dictionaryOffered.add(variant)
+                    offerWithBonus(variant, penalty)
+                }
+            }
+        }
+
         // 子音ベース母音バリアント: 行は主信号、フリック方向は弱い証拠。
         // 同じ行の全母音を候補とし、方向ベクトルとの一致度（cos×強さ）で
         // スコア差をつける。変位が小さい位置ほど母音変更ペナルティが小さく、
@@ -238,7 +254,6 @@ object CandidateRanker {
                 seeds.add(base.removeRange(i, i + 1) to 0.55f)
             }
         }
-        val dictionaryOffered = mutableSetOf<String>()
         for ((seed, seedPenalty) in seeds.distinctBy { it.first }) {
             for ((variant, cost) in editVariants(seed)) {
                 if (WordList.contains(variant)) {
@@ -344,6 +359,50 @@ object CandidateRanker {
     }
 
     /**
+     * 濁点・半濁点・小文字化と拗音合体の複数箇所同時バリアント。
+     * 変更は最大3箇所（長い読みは2箇所）まで。辞書照合は呼び出し側で行い、
+     * 辞書にある読みだけが候補になるため生成爆発は候補側に波及しない。
+     * 戻り値は (読み, ペナルティ)。未変更の読みは含まない。
+     */
+    fun modifierVariants(reading: String): List<Pair<String, Float>> {
+        if (reading.length < 2) return emptyList()
+        val maxChanges = if (reading.length > 12) 2 else 3
+        val out = mutableMapOf<String, Float>()
+        fun recurse(pos: Int, changes: Int, penalty: Float, sb: StringBuilder) {
+            if (out.size > 6000) return
+            if (pos >= reading.length) {
+                if (changes > 0) {
+                    val variant = sb.toString()
+                    val current = out[variant]
+                    if (current == null || penalty < current) out[variant] = penalty
+                }
+                return
+            }
+            val c = reading[pos]
+            // そのまま
+            sb.append(c)
+            recurse(pos + 1, changes, penalty, sb)
+            sb.deleteCharAt(sb.lastIndex)
+            if (changes >= maxChanges) return
+            // 拗音合体（しよ→しょ）
+            if (c in iRow && pos + 1 < reading.length && reading[pos + 1] in "やゆよ") {
+                sb.append(c).append(smallMap[reading[pos + 1]])
+                recurse(pos + 2, changes + 1, penalty + 0.15f, sb)
+                sb.delete(sb.length - 2, sb.length)
+            }
+            // 濁点・半濁点・小文字化
+            for (variant in KanaLayout.modifierVariants(c.toString())) {
+                sb.append(variant)
+                recurse(pos + 1, changes + 1, penalty + 0.18f, sb)
+                sb.delete(sb.length - variant.length, sb.length)
+            }
+        }
+        recurse(0, 0, 0f, StringBuilder())
+        out.remove(reading)
+        return out.entries.map { it.key to it.value }
+    }
+
+    /**
      * 編集距離1のバリアントとコスト。
      * 置換は同行・隣接行を安く、挿入（取りこぼし補完）は全仮名を試す。
      */
@@ -378,6 +437,7 @@ object CandidateRanker {
                 }
             }
             KanaLayout.dakutenVariant(orig)?.let { replacements.add(it) }
+            replacements.addAll(KanaLayout.modifierVariants(orig))
             smallMap[seed[i]]?.let { replacements.add(it.toString()) }
             largeMap[seed[i]]?.let { replacements.add(it.toString()) }
             replacements.remove(orig)
@@ -415,6 +475,10 @@ object CandidateRanker {
                     other.kana(pos.second)?.let { if (it.length == 1) replacements.add(it) }
                 }
             }
+            KanaLayout.dakutenVariant(orig)?.let { replacements.add(it) }
+            replacements.addAll(KanaLayout.modifierVariants(orig))
+            smallMap[seed[i]]?.let { replacements.add(it.toString()) }
+            largeMap[seed[i]]?.let { replacements.add(it.toString()) }
             replacements.remove(orig)
             for (rep in replacements) {
                 out.add(
@@ -430,6 +494,7 @@ object CandidateRanker {
     private fun substitutionCost(a: String, b: String): Float {
         if (a == b) return 0f
         if (KanaLayout.dakutenVariant(a) == b) return 0.3f
+        if (b in KanaLayout.modifierVariants(a)) return 0.3f
         if (a.length == 1 && b.length == 1) {
             if (smallMap[a[0]] == b[0] || largeMap[a[0]] == b[0]) return 0.3f
         }

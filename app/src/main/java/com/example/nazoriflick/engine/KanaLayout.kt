@@ -33,7 +33,7 @@ data class KeyDef(
 }
 
 object KanaLayout {
-    // あかさ / たなは / まやら / ゛小・わ・、。
+    // あかさ / たなは / まやら / 区切（旧゛小）・わ・、。
     val keys: List<KeyDef> = listOf(
         KeyDef(0, "あ", 0, 0, "あ", "い", "う", "え", "お"),
         KeyDef(1, "か", 1, 0, "か", "き", "く", "け", "こ"),
@@ -44,7 +44,7 @@ object KanaLayout {
         KeyDef(6, "ま", 0, 2, "ま", "み", "む", "め", "も"),
         KeyDef(7, "や", 1, 2, "や", "ゃ", "ゆ", "」", "よ"),
         KeyDef(8, "ら", 2, 2, "ら", "り", "る", "れ", "ろ"),
-        KeyDef(9, "゛小", 0, 3, null, null, null, null, null, isDakutenKey = true),
+        KeyDef(9, "区切", 0, 3, null, null, null, null, null, isDakutenKey = true),
         KeyDef(10, "わ", 1, 3, "わ", "を", "ん", "ー", "わ"),
         KeyDef(11, "、。", 2, 3, "、", "。", "？", "！", "…"),
     )
@@ -87,4 +87,27 @@ object KanaLayout {
     fun applyDakuten(kana: String): String = dakutenCycle[kana] ?: kana
 
     fun dakutenVariant(kana: String): String? = dakutenCycle[kana]
+
+    /**
+     * 候補補正用の前方バリアント（濁点化・半濁点化・小文字化）。
+     * なぞりでは゛小キーへ向かわず清音・大文字のまま打ち、
+     * 辞書補正で ばしょ／しょうりゃく 等へ寄せるための変換表。
+     * 循環表と違い、は→ば と は→ぱ の両方、つ→っ（づではなく促音）を返す。
+     */
+    private val modifierMap: Map<String, List<String>> = mapOf(
+        "か" to listOf("が"), "き" to listOf("ぎ"), "く" to listOf("ぐ"),
+        "け" to listOf("げ"), "こ" to listOf("ご"),
+        "さ" to listOf("ざ"), "し" to listOf("じ"), "す" to listOf("ず"),
+        "せ" to listOf("ぜ"), "そ" to listOf("ぞ"),
+        "た" to listOf("だ"), "ち" to listOf("ぢ"), "つ" to listOf("づ", "っ"),
+        "て" to listOf("で"), "と" to listOf("ど"),
+        "は" to listOf("ば", "ぱ"), "ひ" to listOf("び", "ぴ"),
+        "ふ" to listOf("ぶ", "ぷ"), "へ" to listOf("べ", "ぺ"),
+        "ほ" to listOf("ぼ", "ぽ"),
+        "や" to listOf("ゃ"), "ゆ" to listOf("ゅ"), "よ" to listOf("ょ"),
+        "あ" to listOf("ぁ"), "い" to listOf("ぃ"), "う" to listOf("ぅ"),
+        "え" to listOf("ぇ"), "お" to listOf("ぉ"), "わ" to listOf("ゎ"),
+    )
+
+    fun modifierVariants(kana: String): List<String> = modifierMap[kana] ?: emptyList()
 }

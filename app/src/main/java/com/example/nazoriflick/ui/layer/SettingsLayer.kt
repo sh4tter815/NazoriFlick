@@ -42,6 +42,22 @@ fun SettingsLayer(controller: GestureController) {
             )
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "区切キー＝単語区切り（OFFで濁点変換）",
+                fontSize = 12.sp,
+                color = Color(0xFF37474F),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = controller.dakutenKeyAsSeparator,
+                onCheckedChange = { controller.updateDakutenKeyAsSeparator(it) },
+            )
+        }
+
         ParamSlider(
             label = "武装半径",
             valueText = String.format("%.2f", params.armRadiusRatio),

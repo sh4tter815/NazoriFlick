@@ -14,7 +14,10 @@ import kotlin.math.min
  * - 武装後の変位が閾値（既定0.35ピッチ）に達したら母音を早期ロックし、
  *   以降は次キーへの移動として扱う（ラッチ: ロックまで他キーに乗り換えない。
  *   終点が隣キーと重なっても、子音キー訪問→フリック変位の順序で読む）。
- * - 方向判定は武装直後の初速ベクトルを重視し、移動方向に引っ張られないようにする。
+ * - 方向判定は武装点から次の武装点／離指点までの変位ベクトルで決める
+ *   （初速重視だと→移動が↓と読まれる実機報告があったため）。
+ * - 武装キーから2キー以上離れたキーまで移動したら通過ではなく意図的な
+ *   移動として新しいセグメントを武装し、離指位置のキーは必ず確定する。
  * - 武装したまま次のキーが強く武装されたら、前のキーはア段として確定する（滞留ア段）。
  * - 指を離した時点で武装中ならア段確定。
  * - 減速なしに中心近くを通っただけのキーは「弱い証拠」として本線から外し、
@@ -108,6 +111,43 @@ class GlideSegmenter(
             debug.add("武装:${KanaLayout.keys[keyIndex].label}(${fmt(strength)},$reason)")
         }
 
+        /** 格子上のキー間距離（チェビシェフ距離）。2以上＝隣接通過では説明できない移動。 */
+        fun gridDist(a: Int, b: Int): Int {
+            val ka = KanaLayout.keys[a]
+            val kb = KanaLayout.keys[b]
+            return max(abs(ka.col - kb.col), abs(ka.row - kb.row))
+        }
+
+        /**
+         * 武装中キーを変位ベクトル（武装点→現在点）の方向で母音ロックする。
+         * 方向証拠も同じ変位ベクトルから作る。
+         */
+        fun lockArmed(p: StrokePoint, fx: Float, fy: Float) {
+            val armed = armedKey ?: return
+            val def = KanaLayout.keys[armed]
+            val flickDist = hypot(fx, fy)
+            val dir = directionOf(fx, fy)
+            val kana = def.kana(dir) ?: def.center ?: ""
+            if (kana.isNotEmpty()) {
+                val dirLen = flickDist.coerceAtLeast(1f)
+                val dirStrength = ((flickDist / pitch - 0.2f) / 0.6f)
+                    .coerceIn(0.15f, 1f)
+                commitKana(
+                    kana, armStrength, armed, p.t,
+                    dirX = fx / dirLen, dirY = fy / dirLen,
+                    dirStrength = dirStrength,
+                )
+                val mark = if (isWeak(armStrength)) "弱" else ""
+                debug.add("${def.label}${arrow(dir)}確定($kana,${fmt(armStrength)}$mark)")
+            }
+            lastLockedKey = armed
+            lastLockDirection = dir
+            exitedLockedKey = false
+            milestoneKey = null
+            armedKey = null
+            armPoint = null
+        }
+
         for (i in points.indices) {
             val p = points[i]
             val inRefractory = p.t - lastCommitTime < params.refractoryMs
@@ -170,35 +210,32 @@ class GlideSegmenter(
                 val isStrokeEndDrift = armDwell &&
                     flickDist < pitch * 0.6f &&
                     points.last().t - p.t <= 60L
+                // 大移動: 武装キーから2キー以上離れたキーの中心近くまで来たら、
+                // 隣接通過ではなく意図的な移動として、武装中キーを変位方向で
+                // ロックし、そのキーを新しいセグメントとして武装する。
+                // 速い通過だけでは拾わず、減速・滞留・終端付近のいずれかを求める。
+                val nearKey = nearestKey(p)
+                if (nearKey != null && nearKey != armed &&
+                    !KanaLayout.keys[nearKey].isDakutenKey &&
+                    gridDist(armed, nearKey) >= 2 &&
+                    centers[nearKey].distanceTo(p) < armRadius &&
+                    (isSpeedDip(points, speeds, i) ||
+                        dwellTime(points, i, nearKey) >= params.dwellMs / 2 ||
+                        points.last().t - p.t <= 80L)
+                ) {
+                    if (flickDist > flickThreshold) {
+                        lockArmed(p, fx, fy)
+                    } else {
+                        commitArmedAsADan(p.t)
+                    }
+                    arm(nearKey, 0.7f, i, "大移動")
+                    continue
+                }
                 if (!isStrokeEndDrift &&
                     flickDist > lockThreshold && dist > flickThreshold * 0.7f
                 ) {
                     // 母音早期ロック（ラッチ解除）。以降は移動として扱う
-                    val def = KanaLayout.keys[armed]
-                    run {
-                        val dir = flickDirection(points, armedAtIndex, i, center, fx, fy)
-                        val kana = def.kana(dir) ?: def.center ?: ""
-                        if (kana.isNotEmpty()) {
-                            // 方向は確定判定ではなく弱い証拠として保持する。
-                            // 変位が閾値ぎりぎりなら弱く、大きいほど強い。
-                            val dirLen = hypot(fx, fy).coerceAtLeast(1f)
-                            val dirStrength = ((flickDist / pitch - 0.2f) / 0.6f)
-                                .coerceIn(0.15f, 1f)
-                            commitKana(
-                                kana, armStrength, armed, p.t,
-                                dirX = fx / dirLen, dirY = fy / dirLen,
-                                dirStrength = dirStrength,
-                            )
-                            val mark = if (isWeak(armStrength)) "弱" else ""
-                            debug.add("${def.label}${arrow(dir)}確定($kana,${fmt(armStrength)}$mark)")
-                        }
-                        lastLockedKey = armed
-                        lastLockDirection = dir
-                    }
-                    exitedLockedKey = false
-                    milestoneKey = null
-                    armedKey = null
-                    armPoint = null
+                    lockArmed(p, fx, fy)
                     continue
                 }
                 // 別のキーが強く武装されたら、前のキーはア段として確定して乗り換える
@@ -263,6 +300,23 @@ class GlideSegmenter(
                     }
                 }
 
+                // 大移動（未武装）: 直前にロックしたキーから2キー以上離れた
+                // キーまで移動して減速・滞留・終端なら、不応期中でも武装する。
+                val nearFar = nearestKey(p)
+                val lockedKey = lastLockedKey
+                if (nearFar != null && lockedKey != null && nearFar != lockedKey &&
+                    !KanaLayout.keys[nearFar].isDakutenKey &&
+                    gridDist(lockedKey, nearFar) >= 2 &&
+                    centers[nearFar].distanceTo(p) < armRadius &&
+                    (isSpeedDip(points, speeds, i) ||
+                        dwellTime(points, i, nearFar) >= params.dwellMs / 2 ||
+                        points.last().t - p.t <= 80L)
+                ) {
+                    arm(nearFar, 0.7f, i, "大移動")
+                    milestoneKey = null
+                    continue
+                }
+
                 // 通常の武装判定（不応期中は弱い通過武装を拾わない）
                 val cand = armCandidate(
                     points, speeds, i, lastLockedKey, exitedLockedKey,
@@ -275,43 +329,44 @@ class GlideSegmenter(
             }
         }
 
+        // 終端判定: 離指位置のキーは必ず確定する。
+        // 武装中キーから2キー以上離れた位置で離したら、武装中キーを
+        // 離指点への変位方向でロックし、終端キーをア段で確定する
+        // （た→て の後らで止まったのに無視される問題の対策）。
+        // 未武装でも、直前ロックと違うキーの上で離したらそのキーを確定する。
+        val last = points.last()
+        val terminalKey = nearestKey(last)
+        val armedAtEnd = armedKey
+        if (terminalKey != null && !KanaLayout.keys[terminalKey].isDakutenKey &&
+            centers[terminalKey].distanceTo(last) < pitch * 0.75f
+        ) {
+            if (armedAtEnd != null && terminalKey != armedAtEnd &&
+                gridDist(armedAtEnd, terminalKey) >= 2
+            ) {
+                val base = armPoint ?: last
+                val fx = last.x - base.x
+                val fy = last.y - base.y
+                if (hypot(fx, fy) > flickThreshold) {
+                    lockArmed(last, fx, fy)
+                } else {
+                    commitArmedAsADan(last.t)
+                }
+                arm(terminalKey, 0.7f, points.lastIndex, "終端")
+                commitArmedAsADan(last.t)
+            } else if (armedAtEnd == null && terminalKey != lastLockedKey &&
+                evidence.isNotEmpty()
+            ) {
+                arm(terminalKey, 0.7f, points.lastIndex, "終端")
+                commitArmedAsADan(last.t)
+            }
+        }
+
         // 指を離した時点で武装中ならア段確定
         if (armedKey != null) {
             commitArmedAsADan(points.last().t)
         }
 
         return SegmentResult(evidence, weak, armEvents, debug)
-    }
-
-    /**
-     * フリック方向の判定。武装直後の初速ベクトルを重視し、
-     * ロック時点の変位と合成する（次キーへの移動方向に引っ張られないため）。
-     */
-    private fun flickDirection(
-        points: List<StrokePoint>,
-        armedAtIndex: Int,
-        lockIndex: Int,
-        center: Vec,
-        dx: Float,
-        dy: Float,
-    ): FlickDirection {
-        val start = points[armedAtIndex]
-        // 武装直後（最大3サンプル先、ロック位置まで）の変位＝初速の向き
-        val earlyIndex = min(lockIndex, armedAtIndex + 3)
-        val early = points[earlyIndex]
-        var ex = early.x - start.x
-        var ey = early.y - start.y
-        val earlyLen = hypot(ex, ey)
-        val dist = hypot(dx, dy)
-        if (earlyLen > pitch * 0.05f && dist > 0f) {
-            // 初速ベクトルを変位と同じスケールに正規化して重み付け合成
-            ex = ex / earlyLen * dist
-            ey = ey / earlyLen * dist
-            val vx = dx * 0.45f + ex * 0.55f
-            val vy = dy * 0.45f + ey * 0.55f
-            return directionOf(vx, vy)
-        }
-        return directionOf(dx, dy)
     }
 
     /** 強い武装候補（減速の谷/滞留/方向転換/ストローク開始）。 */

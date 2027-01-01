@@ -327,8 +327,7 @@ class GestureController(logDir: File? = null) {
                 0 -> { composing.backspace(); debugText = "削除" }
                 1 -> { composing.cursorRight(); debugText = "カーソル右" }
                 2 -> { composing.appendSegment(" "); debugText = "空白" }
-                3 -> { composing.appendSegment("
-"); debugText = "改行" }
+                3 -> { composing.appendSegment("\n"); debugText = "改行" }
             }
         }
     }

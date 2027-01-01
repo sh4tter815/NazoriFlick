@@ -323,7 +323,7 @@ class GestureController(logDir: File? = null) {
         debugText = "候補置換: $reading"
     }
 
-    fun setUseAi(value: Boolean) {
+    fun updateUseAi(value: Boolean) {
         useAi = value
         debugText = if (value) "AI解析: ON" else "AI解析: OFF（ルールベース）"
     }

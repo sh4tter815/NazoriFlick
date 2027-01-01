@@ -38,7 +38,7 @@ fun SettingsLayer(controller: GestureController) {
             )
             Switch(
                 checked = controller.useAi,
-                onCheckedChange = { controller.setUseAi(it) },
+                onCheckedChange = { controller.updateUseAi(it) },
             )
         }
 

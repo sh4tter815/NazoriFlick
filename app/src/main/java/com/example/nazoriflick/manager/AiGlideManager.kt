@@ -189,9 +189,10 @@ object AiGlideManager {
     }
 
     /**
-     * beam結果に辞書ボーナスを足して順位付けする。
-     * 濁点未対応モデルの補完として、濁点化バリアントが辞書語なら候補に足す
-     * （かっこう→がっこう、ありかとう→ありがとう等）。
+     * beam結果を候補化する。AI最有力読み（beam先頭、辞書ボーナスなしの純粋な
+     * log確率順）は辞書にあろうとなかろうと候補先頭に固定する。2位以下は
+     * 辞書ボーナス込みスコア順。濁点未対応モデルの補完として、濁点化
+     * バリアントが辞書語なら候補に足す（かっこう→がっこう等）。
      */
     private fun rankWithDictionary(beams: List<Pair<String, Float>>): List<KanaCandidate> {
         val scores = mutableMapOf<String, Float>()
@@ -219,10 +220,15 @@ object AiGlideManager {
                 }
             }
         }
-        return scores.entries
+        val topReading = beams.first().first
+        val rest = scores.entries
+            .filter { it.key != topReading }
             .sortedByDescending { it.value }
-            .take(8)
+            .take(7)
             .map { KanaCandidate(it.key, it.value, isExact = false) }
+        return listOf(
+            KanaCandidate(topReading, scores[topReading] ?: beams.first().second, isExact = true),
+        ) + rest
     }
 
     private fun logSoftmax(row: FloatArray): FloatArray {

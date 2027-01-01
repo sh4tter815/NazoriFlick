@@ -66,11 +66,23 @@ object CandidateRanker {
 
         // 辞書に存在する読みを優先する。辞書にない生読みは候補に残すが
         // 順位は辞書語の下にする（固有名詞・未知語のため削除はしない）。
+        // 助詞終わり（これは等）は語幹が辞書にあれば辞書語として扱う
+        fun inDictionary(reading: String): Boolean {
+            if (WordList.contains(reading)) return true
+            if (reading.length >= 2 && reading.last() in "はへを") {
+                return WordList.contains(reading.dropLast(1))
+            }
+            return false
+        }
+
         fun offerWithBonus(reading: String, penalty: Float, evBonus: Float = evidenceBonus) {
-            val dictBoost = if (WordList.contains(reading)) 1.1f else -0.85f
+            val dictBoost = if (inDictionary(reading)) 1.1f else -0.85f
+            // 生読みと完全一致する辞書語は原則先頭付近に置く
+            // （これは が からは 等の下に沈まないように）
+            val exactBonus = if (reading == base && inDictionary(reading)) 1.8f else 0f
             offer(
                 reading,
-                evBonus + min(WordList.bonus(reading), 2.2f) * 0.7f + dictBoost - penalty,
+                evBonus + min(WordList.bonus(reading), 2.2f) * 0.7f + dictBoost + exactBonus - penalty,
             )
         }
 
@@ -129,8 +141,22 @@ object CandidateRanker {
         // 辞書頻度が母音を決める。ア段タップは強い証拠として変更を重くする。
         fun vowelAgreement(ev: EvidenceKana, dir: FlickDirection): Float {
             if (ev.isADanTap) return if (dir == FlickDirection.CENTER) 1f else -1f
+            // わ行はを/ん/ー/わの特殊配置。んのつもりで右へ動かすことが
+            // あるため、右方向の証拠でもんにスコアを与える
+            if (ev.keyIndex == 10) {
+                val kana = KanaLayout.keys[ev.keyIndex].kana(dir)
+                if (kana == "ん") {
+                    val up = -ev.dirY * ev.dirStrength
+                    val right = ev.dirX * ev.dirStrength
+                    return max(up, right * 0.85f)
+                }
+                if (kana == "ー") {
+                    // 長音は右フリックが明確な場合だけ強く評価する
+                    return ev.dirX * ev.dirStrength - 0.25f
+                }
+            }
             val unit = when (dir) {
-                FlickDirection.CENTER -> return (1f - ev.dirStrength) * 0.6f
+                FlickDirection.CENTER -> return (1.2f - ev.dirStrength) * 0.6f
                 FlickDirection.LEFT -> -1f to 0f
                 FlickDirection.RIGHT -> 1f to 0f
                 FlickDirection.UP -> 0f to -1f
@@ -146,7 +172,8 @@ object CandidateRanker {
                 // 元の母音との一致度差がペナルティ。方向が弱いほど差が小さい
                 val origDir = FlickDirection.values().firstOrNull { key.kana(it) == ev.kana }
                 val origAgreement = origDir?.let { vowelAgreement(ev, it) } ?: 0f
-                val penalty = (origAgreement - vowelAgreement(ev, dir)) * 0.9f + 0.12f
+                // 方向証拠は全体的に弱め。母音決定は辞書頻度・文脈を優先する
+                val penalty = (origAgreement - vowelAgreement(ev, dir)) * 0.45f + 0.12f
                 kana to penalty
             }
         }
@@ -171,6 +198,25 @@ object CandidateRanker {
             }
         }
 
+        // 方向証拠が弱いセグメント3箇所のア段化（さかさま等の
+        // ア段連続でタップがフリック化した場合の救済）
+        val weakDir = evidence.indices.filter { !evidence[it].isADanTap && evidence[it].dirStrength < 0.55f }
+        if (weakDir.size >= 3) {
+            for (a in weakDir.indices) for (b in a + 1 until weakDir.size) for (c in b + 1 until weakDir.size) {
+                val idx = listOf(weakDir[a], weakDir[b], weakDir[c])
+                val chars = evidence.map { it.kana }.toMutableList()
+                var penalty = 0f
+                var ok = true
+                for (i in idx) {
+                    val center = KanaLayout.keys[evidence[i].keyIndex].kana(FlickDirection.CENTER)
+                    if (center == null || center.length != 1) { ok = false; break }
+                    chars[i] = center
+                    penalty += vowelOptions[i].firstOrNull { it.first == center }?.second ?: 0.3f
+                }
+                if (ok) offerWithBonus(chars.joinToString(""), penalty)
+            }
+        }
+
         // 編集バリアント生成→辞書照合（置換・挿入・削除・転置）
         // 本線・軌跡通り・圧縮形に加え、1文字削除形も種にする。
         // 削除＋置換の複合（このへ→これは等）を拾うため。
@@ -189,7 +235,7 @@ object CandidateRanker {
                 if (WordList.contains(variant)) {
                     dictionaryOffered.add(variant)
                     offerWithBonus(variant, (cost + seedPenalty) * 1.15f)
-                } else if (seedPenalty > 0f && seed.length in 3..8) {
+                } else if (seed.length in 3..8) {
                     // 削除＋2編集の複合（このんにと→こんにちは等）。
                     // 2段目は置換のみに絞り、総コスト上限で遠い語を弾く。
                     for ((variant2, cost2) in substitutionVariants(variant)) {

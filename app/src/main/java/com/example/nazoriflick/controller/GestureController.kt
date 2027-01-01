@@ -39,8 +39,8 @@ class GestureController(logDir: File? = null) {
         private set
     var showSettings by mutableStateOf(false)
         private set
-    /** AI解析（ONNXモデル）を使うか。OFFで従来ルールベースのみ（比較用）。 */
-    var useAi by mutableStateOf(true)
+    /** AI解析（ONNXモデル）を使うか。デフォルトOFF＝ルールベース（ユーザー決定）。 */
+    var useAi by mutableStateOf(false)
         private set
     var logCount by mutableStateOf(0)
         private set

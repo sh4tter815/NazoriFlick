@@ -47,8 +47,8 @@ android {
         applicationId = "com.example.nazoriflick"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.2"
+        versionCode = 13
+        versionName = "0.3.3"
         // ONNX Runtimeのネイティブライブラリは大きいため arm64 のみに絞る
         ndk {
             abiFilters += "arm64-v8a"

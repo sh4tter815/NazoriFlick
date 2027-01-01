@@ -80,9 +80,18 @@ object CandidateRanker {
             // 生読みと完全一致する辞書語は原則先頭付近に置く
             // （これは が からは 等の下に沈まないように）
             val exactBonus = if (reading == base && inDictionary(reading)) 1.8f else 0f
+            // 短縮候補の過剰優遇防止（はんのう→はあ級）: 本線より短い候補は
+            // 1文字ごとに重く、2文字以上短い場合はさらに重くする。
+            val shortBy = base.length - reading.length
+            val shortPenalty = when {
+                shortBy <= 0 -> 0f
+                shortBy == 1 -> 0.9f
+                else -> 0.9f + (shortBy - 1) * 1.6f
+            }
             offer(
                 reading,
-                evBonus + min(WordList.bonus(reading), 2.2f) * 0.7f + dictBoost + exactBonus - penalty,
+                evBonus + min(WordList.bonus(reading), 2.2f) * 0.7f + dictBoost + exactBonus -
+                    penalty - shortPenalty,
             )
         }
 
@@ -112,7 +121,7 @@ object CandidateRanker {
         for (i in evidence.indices) {
             val variant = evidence.filterIndexed { idx, _ -> idx != i }
                 .joinToString("") { it.kana }
-            offerWithBonus(variant, evidence[i].strength * 1.4f)
+            offerWithBonus(variant, evidence[i].strength * 1.4f + if (evidence[i].kana in listOf("ん", "っ")) 0.9f else 0f)
         }
         val droppable = evidence.indices.filter { evidence[it].strength < 0.7f }
         for (a in droppable.indices) {
@@ -262,7 +271,7 @@ object CandidateRanker {
 
         val sorted = scores.entries
             .map { (reading, score) -> KanaCandidate(reading, score, reading == exact) }
-            .sortedWith(compareByDescending<KanaCandidate> { it.score }.thenBy { it.reading.length })
+            .sortedWith(compareByDescending<KanaCandidate> { it.score }.thenBy { abs(it.reading.length - base.length) })
 
         val top = sorted.take(limit).toMutableList()
         if (top.none { it.isExact }) {

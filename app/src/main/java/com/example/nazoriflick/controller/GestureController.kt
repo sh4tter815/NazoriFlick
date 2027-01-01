@@ -7,6 +7,8 @@ import com.example.nazoriflick.engine.ArmEvent
 import com.example.nazoriflick.engine.CandidateRanker
 import com.example.nazoriflick.engine.FlickDirection
 import com.example.nazoriflick.engine.GlideSegmenter
+import com.example.nazoriflick.engine.GodanLayout
+import com.example.nazoriflick.engine.GodanSegmenter
 import com.example.nazoriflick.engine.KanaCandidate
 import com.example.nazoriflick.engine.KanaLayout
 import com.example.nazoriflick.engine.ReadingDictionary
@@ -48,6 +50,14 @@ class GestureController(logDir: File? = null) {
      */
     var dakutenKeyAsSeparator by mutableStateOf(true)
         private set
+    /** GODANなぞりモードか。false=従来テンキー。 */
+    var godanMode by mutableStateOf(false)
+        private set
+    /** GODANで武装中のキーindex（表示用）。 */
+    var armedGodanIndex by mutableStateOf<Int?>(null)
+        private set
+    /** GODANタップ入力のローマ字バッファ（単語単位で候補を出す）。 */
+    private var godanTapLetters = mutableListOf<Char>()
     var logCount by mutableStateOf(0)
         private set
 
@@ -64,9 +74,6 @@ class GestureController(logDir: File? = null) {
     var armedKeyIndex by mutableStateOf<Int?>(null)
         private set
     var modeText by mutableStateOf("待機中")
-        private set
-    /** あa1キーのモード表示（英数入力は未実装、表示のみ切り替わる）。 */
-    var modeLabel by mutableStateOf("あ")
         private set
 
     private var keyboardWidth = 0f
@@ -101,9 +108,11 @@ class GestureController(logDir: File? = null) {
         keyboardHeight = height
     }
 
-    // 5列レイアウト: 左列=機能、中央3列=仮名、右列=機能
+    // 5列レイアウト: 左列=機能、中央3列=仮名/GODAN、右列=機能
+    // テンキーは4段、GODANは5段。
+    private val rowCount: Int get() = if (godanMode) 5 else 4
     private val colWidth: Float get() = if (keyboardWidth > 0) keyboardWidth / 5f else 1f
-    private val rowHeight: Float get() = if (keyboardHeight > 0) keyboardHeight / 4f else 1f
+    private val rowHeight: Float get() = if (keyboardHeight > 0) keyboardHeight / rowCount else 1f
     private val pitch: Float get() = (colWidth + rowHeight) / 2f
 
     private fun centers(): List<Vec> = KanaLayout.keys.map { key ->
@@ -111,8 +120,15 @@ class GestureController(logDir: File? = null) {
         Vec((key.col + 1.5f) * colWidth, (key.row + 0.5f) * rowHeight)
     }
 
+    private fun godanCenters(): List<Vec> = GodanLayout.keys.map { key ->
+        Vec((key.col + 1.5f) * colWidth, (key.row + 0.5f) * rowHeight)
+    }
+
+    /** 区切キーの格子位置（列,行）。テンキー=区切(1,3)、GODAN=右下(3,4)。 */
+    private fun separatorCell(): Pair<Int, Int> = if (godanMode) 3 to 4 else 1 to 3
+
     private fun colOf(x: Float): Int = (x / colWidth).toInt().coerceIn(0, 4)
-    private fun rowOf(y: Float): Int = (y / rowHeight).toInt().coerceIn(0, 3)
+    private fun rowOf(y: Float): Int = (y / rowHeight).toInt().coerceIn(0, rowCount - 1)
 
     fun onPointerDown(id: Long, x: Float, y: Float, t: Long) {
         // なぞり中に2本目が触れたら、ストロークを確定して両手フリックへ移行する
@@ -133,8 +149,13 @@ class GestureController(logDir: File? = null) {
             trailPoints = listOf(track.startPoint)
             armDots = emptyList()
         }
-        armedKeyIndex = if (track.startCol in 1..3) {
+        armedKeyIndex = if (!godanMode && track.startCol in 1..3) {
             KanaLayout.keyAt(track.startCol - 1, track.startRow)?.index
+        } else {
+            null
+        }
+        armedGodanIndex = if (godanMode && track.startCol in 1..3) {
+            GodanLayout.keyAt(track.startCol - 1, track.startRow)?.index
         } else {
             null
         }
@@ -164,7 +185,8 @@ class GestureController(logDir: File? = null) {
                 // 最有力候補を確定して文章バッファへ積み、新しい単語を始める。
                 // 区切り自体は文字を出さない。
                 if (dakutenKeyAsSeparator) {
-                    val inSeparator = colOf(x) == 1 && rowOf(y) == 3
+                    val (sepCol, sepRow) = separatorCell()
+                    val inSeparator = colOf(x) == sepCol && rowOf(y) == sepRow
                     if (inSeparator && !track.insideSeparator &&
                         track.points.lastIndex - track.segmentStartIndex >= 3
                     ) {
@@ -193,6 +215,7 @@ class GestureController(logDir: File? = null) {
         val track = tracks.remove(id) ?: return
         track.points.add(StrokePoint(x, y, t))
         armedKeyIndex = null
+        armedGodanIndex = null
         when {
             track.startCol == 0 || track.startCol == 4 ->
                 complete(track.seq) { doFunctionKey(track.startCol, track.startRow) }
@@ -223,6 +246,15 @@ class GestureController(logDir: File? = null) {
             liveReading = ""
             return
         }
+        if (godanMode) {
+            val result = GodanSegmenter(godanCenters(), pitch).segment(wordPoints.toList())
+            liveCandidates = CandidateRanker.rank(result.evidence)
+            liveReading = liveCandidates.firstOrNull()?.reading ?: result.reading
+            armDots = result.armEvents
+            armedGodanIndex = result.armEvents.lastOrNull()?.keyIndex
+            debugText = result.debug.joinToString(" / ")
+            return
+        }
         val result = GlideSegmenter(centers(), pitch, params).segment(wordPoints)
         liveCandidates = CandidateRanker.rank(result.evidence, result.weak)
         liveReading = liveCandidates.firstOrNull()?.reading ?: result.reading
@@ -239,6 +271,10 @@ class GestureController(logDir: File? = null) {
         // 区切りで終わったストロークの残り（区切キー内だけ等）は確定しない
         if (points.size < 3 && track.segmentStartIndex > 0) {
             debugText = "区切り: 確定済み"
+            return
+        }
+        if (godanMode) {
+            commitGodanGlide(points)
             return
         }
         val result = GlideSegmenter(centers(), pitch, params).segment(points)
@@ -303,7 +339,100 @@ class GestureController(logDir: File? = null) {
         debugText = aiDebug + " / なぞり: " + result.debug.joinToString(" / ")
     }
 
+    /** GODANなぞりの確定。候補・文章バッファ・ログは既存仕組みを流用する。 */
+    private fun commitGodanGlide(points: List<StrokePoint>) {
+        godanTapLetters.clear()
+        val result = GodanSegmenter(godanCenters(), pitch).segment(points)
+        val candidates = CandidateRanker.rank(result.evidence)
+        strokeLog.add(
+            StrokeLogEntry(
+                timestampMs = System.currentTimeMillis(),
+                type = "godan-glide",
+                phrase = testMode.currentPhrase,
+                points = points.toList(),
+                debug = result.debug,
+                reading = result.reading,
+                exactReading = result.reading,
+                candidates = candidates.map { it.reading },
+                keyboardWidth = keyboardWidth,
+                keyboardHeight = keyboardHeight,
+            ),
+        )
+        logCount = strokeLog.count
+        armDots = result.armEvents
+        trailPoints = points.toList()
+        if (candidates.isNotEmpty()) {
+            composing.appendSegment(
+                candidates.first().reading,
+                candidates.map { it.reading },
+            )
+        }
+        debugText = "GODANなぞり: " + result.debug.joinToString(" / ")
+    }
+
+    /** GODANタップ: 子音→母音で1仮名。単語バッファで候補を更新する。 */
+    private fun commitGodanTap(track: PointerTrack) {
+        val key = GodanLayout.keyAt(track.startCol - 1, track.startRow) ?: return
+        if (key.isSeparator) {
+            godanTapLetters.clear()
+            composing.confirmLastSegment()
+            debugText = "区切り: 直前の単語を確定"
+            strokeLog.add(
+                StrokeLogEntry(
+                    timestampMs = System.currentTimeMillis(),
+                    type = "separator",
+                    phrase = testMode.currentPhrase,
+                    points = track.points.toList(),
+                    debug = listOf(debugText),
+                    reading = "",
+                    exactReading = "",
+                    candidates = emptyList(),
+                    keyboardWidth = keyboardWidth,
+                    keyboardHeight = keyboardHeight,
+                ),
+            )
+            logCount = strokeLog.count
+            return
+        }
+        val letter = key.letter ?: return
+        godanTapLetters.add(letter)
+        val evidence = GodanSegmenter.convertLetters(
+            godanTapLetters.map { it to 0.9f },
+        )
+        val reading = evidence.joinToString("") { it.kana }
+        val candidates = CandidateRanker.rank(evidence)
+        if (reading.isNotEmpty()) {
+            val top = candidates.firstOrNull()?.reading ?: reading
+            val alts = candidates.map { it.reading }.ifEmpty { listOf(reading) }
+            if (godanTapLetters.size == 1 || composing.lastAlternatives.isEmpty()) {
+                composing.appendSegment(top, alts)
+            } else {
+                composing.updateLastSegment(top, alts)
+            }
+        }
+        debugText = "GODANタップ: ${godanTapLetters.joinToString("")} → $reading"
+        strokeLog.add(
+            StrokeLogEntry(
+                timestampMs = System.currentTimeMillis(),
+                type = "godan-tap",
+                phrase = testMode.currentPhrase,
+                points = track.points.toList(),
+                debug = listOf(debugText),
+                reading = reading,
+                exactReading = reading,
+                candidates = candidates.map { it.reading },
+                keyboardWidth = keyboardWidth,
+                keyboardHeight = keyboardHeight,
+            ),
+        )
+        logCount = strokeLog.count
+    }
+
     private fun commitFlick(track: PointerTrack) {
+        if (godanMode) {
+            commitGodanTap(track)
+            return
+        }
         val key = KanaLayout.keyAt(track.startCol - 1, track.startRow) ?: return
         if (key.isDakutenKey) {
             if (dakutenKeyAsSeparator) {
@@ -368,20 +497,35 @@ class GestureController(logDir: File? = null) {
     }
 
     private fun doFunctionKey(col: Int, row: Int) {
+        godanTapLetters.clear()
+        if (godanMode) {
+            // GODAN機能列: 左=↩/◀/記/空白/かな切替、右=削除/▶/、。/改行/空白
+            if (col == 0) {
+                when (row) {
+                    0 -> { composing.undo(); debugText = "取り消し" }
+                    1 -> { composing.cursorLeft(); debugText = "カーソル左" }
+                    2 -> { toggleSettings(); debugText = "設定" }
+                    3 -> { composing.appendSegment(" "); debugText = "空白" }
+                    4 -> updateGodanMode(false)
+                }
+            } else {
+                when (row) {
+                    0 -> { composing.backspace(); debugText = "削除" }
+                    1 -> { composing.cursorRight(); debugText = "カーソル右" }
+                    2 -> { composing.appendSegment("、"); debugText = "、" }
+                    3 -> { composing.appendSegment("\n"); debugText = "改行" }
+                    4 -> { composing.appendSegment(" "); debugText = "空白" }
+                }
+            }
+            return
+        }
         if (col == 0) {
             // 左列: ↩ / ◀ / 記 / あa1
             when (row) {
                 0 -> { composing.undo(); debugText = "取り消し" }
                 1 -> { composing.cursorLeft(); debugText = "カーソル左" }
                 2 -> { toggleSettings(); debugText = "設定" }
-                3 -> {
-                    modeLabel = when (modeLabel) {
-                        "あ" -> "a"
-                        "a" -> "1"
-                        else -> "あ"
-                    }
-                    debugText = "モード: $modeLabel（英数入力は未実装）"
-                }
+                3 -> updateGodanMode(true)
             }
         } else {
             // 右列: 削除 / ▶ / 空白 / 改行
@@ -409,6 +553,20 @@ class GestureController(logDir: File? = null) {
     fun updateUseAi(value: Boolean) {
         useAi = value
         debugText = if (value) "AI解析: ON" else "AI解析: OFF（ルールベース）"
+    }
+
+    fun updateGodanMode(value: Boolean) {
+        godanMode = value
+        godanTapLetters.clear()
+        liveCandidates = emptyList()
+        liveReading = ""
+        trailPoints = emptyList()
+        armDots = emptyList()
+        debugText = if (value) {
+            "GODANなぞり: 子音→母音となぞる（例 K→O→N→N→I→T→I→H→A）"
+        } else {
+            "テンキーなぞり"
+        }
     }
 
     fun updateDakutenKeyAsSeparator(value: Boolean) {

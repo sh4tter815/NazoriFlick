@@ -47,6 +47,22 @@ fun SettingsLayer(controller: GestureController) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
+                "GODANなぞり（OFFでテンキー）",
+                fontSize = 12.sp,
+                color = Color(0xFF37474F),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = controller.godanMode,
+                onCheckedChange = { controller.updateGodanMode(it) },
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
                 "区切キー＝単語区切り（OFFで濁点変換）",
                 fontSize = 12.sp,
                 color = Color(0xFF37474F),

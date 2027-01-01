@@ -128,7 +128,7 @@ fun KeyboardMerge(controller: GestureController) {
             controller = controller,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(224.dp),
+                .height(if (controller.godanMode) 280.dp else 224.dp),
         )
     }
 }

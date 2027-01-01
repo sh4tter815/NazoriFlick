@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +25,22 @@ fun SettingsLayer(controller: GestureController) {
     val params = controller.params
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text("判定パラメータ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF37474F))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "AI解析（ONNXモデル）",
+                fontSize = 12.sp,
+                color = Color(0xFF37474F),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = controller.useAi,
+                onCheckedChange = { controller.setUseAi(it) },
+            )
+        }
 
         ParamSlider(
             label = "武装半径",
@@ -65,6 +82,8 @@ fun SettingsLayer(controller: GestureController) {
             text = "読み辞書: Mozc OSS dictionary (google/mozc) から抽出。" +
                 "IPAdic (NAIST) / ICOT Free Software / Okinawa dictionary 由来。" +
                 "Copyright 2010-2018 Google Inc. / Copyright 2000-2003 Nara Institute of Science and Technology." +
+                "AI解析: 合成データで学習した小型モデルを同梱し端末内で推論（完全オフライン）。" +
+                "推論エンジンは ONNX Runtime (Microsoft, MIT License)。" +
                 "詳細はリポジトリの THIRD_PARTY_LICENSES.md",
             fontSize = 10.sp,
             color = Color(0xFF78909C),

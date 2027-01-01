@@ -119,3 +119,16 @@ Public Domain Dataです。使用・変更・配布に関しては一切の制�
 商品などに組み込むことも自由に行なってください。すでにいくつかの辞書には沖縄辞書が採用されています。
 勝手ながら、沖縄辞書に寄贈された辞書も in the Public Domain' 扱いとさせていただきます。
 ```
+
+
+## ONNX Runtime (Microsoft)
+
+AI解析の推論エンジンとして ONNX Runtime Android
+(`com.microsoft.onnxruntime:onnxruntime-android`) を使用しています。
+
+- Copyright (c) Microsoft Corporation
+- License: MIT License
+- https://github.com/microsoft/onnxruntime
+
+同梱のAIモデル（model.onnx）は、Mozc読み辞書から生成した合成データで
+本プロジェクトが学習したもので、上記辞書ライセンスの対象データを含みます。

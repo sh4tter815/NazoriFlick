@@ -12,6 +12,7 @@ import com.example.nazoriflick.engine.KanaLayout
 import com.example.nazoriflick.engine.SegmenterParams
 import com.example.nazoriflick.engine.StrokePoint
 import com.example.nazoriflick.engine.Vec
+import com.example.nazoriflick.manager.AiGlideManager
 import com.example.nazoriflick.manager.ComposingManager
 import com.example.nazoriflick.manager.StrokeLogEntry
 import com.example.nazoriflick.manager.StrokeLogManager
@@ -35,6 +36,9 @@ class GestureController(logDir: File? = null) {
     var params by mutableStateOf(SegmenterParams())
         private set
     var showSettings by mutableStateOf(false)
+        private set
+    /** AI解析（ONNXモデル）を使うか。OFFで従来ルールベースのみ（比較用）。 */
+    var useAi by mutableStateOf(true)
         private set
     var logCount by mutableStateOf(0)
         private set
@@ -192,14 +196,32 @@ class GestureController(logDir: File? = null) {
 
     private fun commitGlide(track: PointerTrack) {
         val result = GlideSegmenter(centers(), pitch, params).segment(track.points)
-        val candidates = CandidateRanker.rank(result.evidence, result.weak)
+        val ruleCandidates = CandidateRanker.rank(result.evidence, result.weak)
+        // AI解析: 成功したらAI候補を先頭に、ルール候補を後ろに併記する
+        // （濁点未対応モデルの補完と、候補が空にならないため）。
+        val ai = if (useAi) {
+            AiGlideManager.decode(track.points, colWidth, rowHeight)
+        } else {
+            null
+        }
+        val candidates = if (ai != null) {
+            val seen = ai.candidates.map { it.reading }.toMutableSet()
+            ai.candidates + ruleCandidates.filter { seen.add(it.reading) }
+        } else {
+            ruleCandidates
+        }
+        val aiDebug = when {
+            !useAi -> "AI:OFF"
+            ai != null -> "AI:${ai.reading}(${ai.inferenceMs}ms)"
+            else -> "AI:失敗/未読込"
+        }
         strokeLog.add(
             StrokeLogEntry(
                 timestampMs = System.currentTimeMillis(),
                 type = "glide",
                 phrase = testMode.currentPhrase,
                 points = track.points.toList(),
-                debug = result.debug,
+                debug = result.debug + aiDebug,
                 reading = result.reading,
                 exactReading = result.exactReading,
                 candidates = candidates.map { it.reading },
@@ -216,7 +238,7 @@ class GestureController(logDir: File? = null) {
                 candidates.map { it.reading },
             )
         }
-        debugText = "なぞり: " + result.debug.joinToString(" / ")
+        debugText = aiDebug + " / なぞり: " + result.debug.joinToString(" / ")
     }
 
     private fun commitFlick(track: PointerTrack) {
@@ -299,6 +321,11 @@ class GestureController(logDir: File? = null) {
         if (liveCandidates.isNotEmpty()) return
         composing.replaceLastSegment(reading)
         debugText = "候補置換: $reading"
+    }
+
+    fun setUseAi(value: Boolean) {
+        useAi = value
+        debugText = if (value) "AI解析: ON" else "AI解析: OFF（ルールベース）"
     }
 
     fun toggleSettings() {

@@ -49,6 +49,10 @@ android {
         targetSdk = 35
         versionCode = 10
         versionName = "0.3.0"
+        // ONNX Runtimeのネイティブライブラリは大きいため arm64 のみに絞る
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -76,10 +80,6 @@ android {
     }
     buildFeatures {
         compose = true
-    }
-    // ONNX Runtimeのネイティブライブラリは大きいため arm64 のみに絞る
-    ndk {
-        abiFilters += "arm64-v8a"
     }
 }
 

@@ -58,12 +58,15 @@ class ComposingManager {
         }
     }
 
-    /** 直前セグメントを候補で置換する。 */
+    /**
+     * 直前セグメントを候補で置換して確定する（文章入力）。
+     * 確定後は候補バーを空にし、そのまま次の単語をなぞれる状態にする。
+     * 候補を選ばず次のストロークを始めても、セグメントは積み上がる。
+     */
     fun replaceLastSegment(reading: String) {
         val last = segments.lastOrNull() ?: return
-        if (reading == last.text) return
         snapshot()
-        segments = segments.dropLast(1) + last.copy(text = reading)
+        segments = segments.dropLast(1) + Segment(reading, emptyList())
         cursor = null
     }
 

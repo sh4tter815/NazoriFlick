@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -60,7 +61,8 @@ fun KeyboardMerge(controller: GestureController) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(84.dp)
+                    .heightIn(min = 84.dp, max = 200.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(12.dp),
             ) {
                 val text = buildAnnotatedString {
@@ -80,7 +82,7 @@ fun KeyboardMerge(controller: GestureController) {
                     }
                     if (controller.composing.text.isEmpty() && controller.liveReading.isEmpty()) {
                         withStyle(SpanStyle(color = Color(0xFF90A4AE))) {
-                            append("ここに仮名が出る（漢字変換なし試作 v0.2.1）")
+                            append("ここに文章が出る（単語を続けてなぞれる）")
                         }
                     }
                 }

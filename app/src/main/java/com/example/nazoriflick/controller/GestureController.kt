@@ -9,6 +9,8 @@ import com.example.nazoriflick.engine.FlickDirection
 import com.example.nazoriflick.engine.GlideSegmenter
 import com.example.nazoriflick.engine.KanaCandidate
 import com.example.nazoriflick.engine.KanaLayout
+import com.example.nazoriflick.engine.ReadingDictionary
+import com.example.nazoriflick.engine.WordList
 import com.example.nazoriflick.engine.SegmenterParams
 import com.example.nazoriflick.engine.StrokePoint
 import com.example.nazoriflick.engine.Vec
@@ -204,11 +206,27 @@ class GestureController(logDir: File? = null) {
         } else {
             null
         }
-        val candidates = if (ai != null) {
+        val merged = if (ai != null) {
             val seen = ai.candidates.map { it.reading }.toMutableSet()
             ai.candidates + ruleCandidates.filter { seen.add(it.reading) }
         } else {
             ruleCandidates
+        }
+        // 文章文脈: 直前の確定テキスト末尾と繋げて辞書語になる候補を
+        // 2位以下で優先する（先頭はAI最有力読みの固定を崩さない）。
+        val prevTail = composing.text.takeLast(4)
+        val candidates = if (prevTail.isEmpty() || merged.size < 3) {
+            merged
+        } else {
+            val head = merged.first()
+            val rest = merged.drop(1).sortedByDescending { cand ->
+                val joined = (1..prevTail.length).any { n ->
+                    val w = prevTail.takeLast(n) + cand.reading
+                    WordList.contains(w) || ReadingDictionary.contains(w)
+                }
+                (if (joined) 100f else 0f) + cand.score
+            }
+            listOf(head) + rest
         }
         val aiDebug = when {
             !useAi -> "AI:OFF"

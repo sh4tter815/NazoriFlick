@@ -210,15 +210,14 @@ class GlideSegmenter(
                     }
                     if (along > flickThreshold) {
                         // 同方向連続は厳格化: マイルストーンキー中心での
-                        // 滞留か速度の谷がある場合だけ出す。次キーへの移動で
-                        // 中心近くを通過しただけでは挿入しない
-                        // （か↓の後にらへ移動する途中のな通過で「の」が入る誤挿入対策）
+                        // 滞留と速度の谷の両方がある場合だけ出す。
+                        // 挿入誤りの主因のため、片方だけでは出さない。
+                        // けせ等の本物は候補側の挿入補完（辞書）で拾う方が安全。
                         val ci = milestoneClosestIndex
                         val hasMilestoneEvidence =
-                            dwellTime(points, ci, mk) >= params.dwellMs ||
-                                isDeepSpeedDip(points, speeds, ci) ||
-                                (isSpeedDip(points, speeds, ci) &&
-                                    turnAngle(points, ci) > params.turnAngleDeg)
+                            dwellTime(points, ci, mk) >= params.dwellMs &&
+                                (isDeepSpeedDip(points, speeds, ci) ||
+                                    isSpeedDip(points, speeds, ci))
                         val def = KanaLayout.keys[mk]
                         val kana = def.kana(lockDir)
                         if (hasMilestoneEvidence && !def.isDakutenKey && kana != null) {

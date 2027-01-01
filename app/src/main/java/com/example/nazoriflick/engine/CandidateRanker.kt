@@ -94,7 +94,7 @@ object CandidateRanker {
         for (i in evidence.indices) {
             val variant = evidence.filterIndexed { idx, _ -> idx != i }
                 .joinToString("") { it.kana }
-            offerWithBonus(variant, evidence[i].strength * 1.8f)
+            offerWithBonus(variant, evidence[i].strength * 1.4f)
         }
         val droppable = evidence.indices.filter { evidence[it].strength < 0.7f }
         for (a in droppable.indices) {
@@ -102,7 +102,10 @@ object CandidateRanker {
                 val drop = setOf(droppable[a], droppable[b])
                 val variant = evidence.filterIndexed { idx, _ -> idx !in drop }
                     .joinToString("") { it.kana }
-                val penalty = drop.sumOf { evidence[it].strength.toDouble() }.toFloat() * 1.8f
+                // 2文字削除（挿入誤認2件の取り消し、こんゆにちねは→こんにちは等）
+                // は頻出語に届くようペナルティを抑える。置換系は従来通り重く、
+                // 遠い頻出語への過補正には戻さない
+                val penalty = drop.sumOf { evidence[it].strength.toDouble() }.toFloat() * 1.25f
                 offerWithBonus(variant, penalty)
             }
         }
@@ -123,12 +126,14 @@ object CandidateRanker {
         for (variant in compressionVariants(base)) seeds.add(variant to 0.45f)
         if (base.length in 3..10) {
             for (i in base.indices) {
-                seeds.add(base.removeRange(i, i + 1) to 0.8f)
+                seeds.add(base.removeRange(i, i + 1) to 0.55f)
             }
         }
+        val dictionaryOffered = mutableSetOf<String>()
         for ((seed, seedPenalty) in seeds.distinctBy { it.first }) {
             for ((variant, cost) in editVariants(seed)) {
                 if (WordList.contains(variant)) {
+                    dictionaryOffered.add(variant)
                     offerWithBonus(variant, (cost + seedPenalty) * 1.8f)
                 }
             }
@@ -155,6 +160,10 @@ object CandidateRanker {
         }
         if (top.none { it.reading == base }) {
             sorted.firstOrNull { it.reading == base }?.let { top.add(it) }
+        }
+        // 辞書語の最上位は必ず候補に残す（2文字削除で届く頻出語を落とさない）
+        if (top.none { it.reading in dictionaryOffered }) {
+            sorted.firstOrNull { it.reading in dictionaryOffered }?.let { top.add(it) }
         }
         return top
     }

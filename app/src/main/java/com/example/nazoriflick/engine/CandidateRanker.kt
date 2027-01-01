@@ -123,22 +123,51 @@ object CandidateRanker {
             }
         }
 
-        // ア段置換形: フリックと読まれた文字が実はア段訪問だった場合の代替。
-        // 次キーへの移動変位を母音と誤読しやすいため、同じキーのア段への
-        // 置換（最大3箇所同時）を安いペナルティで候補に残し、辞書で選ばせる。
-        val aDanPositions = evidence.indices.filter { i ->
-            val center = KanaLayout.keys[evidence[i].keyIndex].center
-            center != null && center != evidence[i].kana
+        // 子音ベース母音バリアント: 行は主信号、フリック方向は弱い証拠。
+        // 同じ行の全母音を候補とし、方向ベクトルとの一致度（cos×強さ）で
+        // スコア差をつける。変位が小さい位置ほど母音変更ペナルティが小さく、
+        // 辞書頻度が母音を決める。ア段タップは強い証拠として変更を重くする。
+        fun vowelAgreement(ev: EvidenceKana, dir: FlickDirection): Float {
+            if (ev.isADanTap) return if (dir == FlickDirection.CENTER) 1f else -1f
+            val unit = when (dir) {
+                FlickDirection.CENTER -> return (1f - ev.dirStrength) * 0.6f
+                FlickDirection.LEFT -> -1f to 0f
+                FlickDirection.RIGHT -> 1f to 0f
+                FlickDirection.UP -> 0f to -1f
+                FlickDirection.DOWN -> 0f to 1f
+            }
+            return (ev.dirX * unit.first + ev.dirY * unit.second) * ev.dirStrength
         }
-        if (aDanPositions.isNotEmpty() && aDanPositions.size <= 6) {
-            for (mask in 1 until (1 shl aDanPositions.size)) {
-                val chosen = aDanPositions.filterIndexed { j, _ -> mask and (1 shl j) != 0 }
-                if (chosen.size > 3) continue
+        val vowelOptions: List<List<Pair<String, Float>>> = evidence.map { ev ->
+            val key = KanaLayout.keys[ev.keyIndex]
+            FlickDirection.values().mapNotNull { dir ->
+                val kana = key.kana(dir) ?: return@mapNotNull null
+                if (kana.length != 1 || kana == ev.kana) return@mapNotNull null
+                // 元の母音との一致度差がペナルティ。方向が弱いほど差が小さい
+                val origDir = FlickDirection.values().firstOrNull { key.kana(it) == ev.kana }
+                val origAgreement = origDir?.let { vowelAgreement(ev, it) } ?: 0f
+                val penalty = (origAgreement - vowelAgreement(ev, dir)) * 0.9f + 0.12f
+                kana to penalty
+            }
+        }
+        // 1箇所・2箇所の母音変更を生成（辞書照合はofferWithBonus側）
+        for (i in evidence.indices) {
+            for ((kana, penalty) in vowelOptions[i]) {
                 val chars = evidence.map { it.kana }.toMutableList()
-                for (i in chosen) {
-                    chars[i] = KanaLayout.keys[evidence[i].keyIndex].center!!
+                chars[i] = kana
+                offerWithBonus(chars.joinToString(""), penalty)
+            }
+        }
+        for (i in evidence.indices) {
+            for (j in i + 1 until evidence.size) {
+                for ((kanaI, penaltyI) in vowelOptions[i]) {
+                    for ((kanaJ, penaltyJ) in vowelOptions[j]) {
+                        val chars = evidence.map { it.kana }.toMutableList()
+                        chars[i] = kanaI
+                        chars[j] = kanaJ
+                        offerWithBonus(chars.joinToString(""), penaltyI + penaltyJ)
+                    }
                 }
-                offerWithBonus(chars.joinToString(""), chosen.size * 0.3f)
             }
         }
 

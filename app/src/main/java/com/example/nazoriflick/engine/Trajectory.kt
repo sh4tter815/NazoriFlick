@@ -20,6 +20,13 @@ data class EvidenceKana(
     val kana: String,
     val strength: Float,
     val keyIndex: Int,
+    /** フリック方向ベクトル（単位ベクトル）。子音ベース判定の弱い母音証拠。 */
+    val dirX: Float = 0f,
+    val dirY: Float = 0f,
+    /** 方向証拠の強さ 0..1。変位が小さいほど小さく、母音は辞書が決める。 */
+    val dirStrength: Float = 0f,
+    /** ア段タップ（離指）で確定した強い証拠か。 */
+    val isADanTap: Boolean = false,
 )
 
 /** 武装イベント（軌道オーバーレイのドット表示用）。 */

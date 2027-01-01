@@ -67,11 +67,22 @@ class GlideSegmenter(
         }
 
         /** 仮名1文字を証拠の強さに応じて本線か弱い代替へ入れる。 */
-        fun commitKana(kana: String, strength: Float, keyIndex: Int, t: Long) {
+        fun commitKana(
+            kana: String,
+            strength: Float,
+            keyIndex: Int,
+            t: Long,
+            dirX: Float = 0f,
+            dirY: Float = 0f,
+            dirStrength: Float = 0f,
+            isADanTap: Boolean = false,
+        ) {
             if (isWeak(strength)) {
                 weak.add(WeakKana(kana, strength, keyIndex, evidence.size))
             } else {
-                evidence.add(EvidenceKana(kana, strength, keyIndex))
+                evidence.add(
+                    EvidenceKana(kana, strength, keyIndex, dirX, dirY, dirStrength, isADanTap),
+                )
             }
             lastCommitTime = t
         }
@@ -83,7 +94,7 @@ class GlideSegmenter(
                 if (!isWeak(armStrength)) applyDakutenToLast()
             } else {
                 def.center?.let {
-                    commitKana(it, armStrength, k, t)
+                    commitKana(it, armStrength, k, t, isADanTap = true)
                     val mark = if (isWeak(armStrength)) "弱" else ""
                     debug.add("${def.label}ア段確定($it,${fmt(armStrength)}$mark)")
                 }
@@ -181,7 +192,16 @@ class GlideSegmenter(
                         val dir = flickDirection(points, armedAtIndex, i, center, fx, fy)
                         val kana = def.kana(dir) ?: def.center ?: ""
                         if (kana.isNotEmpty()) {
-                            commitKana(kana, armStrength, armed, p.t)
+                            // 方向は確定判定ではなく弱い証拠として保持する。
+                            // 変位が閾値ぎりぎりなら弱く、大きいほど強い。
+                            val dirLen = hypot(fx, fy).coerceAtLeast(1f)
+                            val dirStrength = ((flickDist / pitch - 0.2f) / 0.6f)
+                                .coerceIn(0.15f, 1f)
+                            commitKana(
+                                kana, armStrength, armed, p.t,
+                                dirX = fx / dirLen, dirY = fy / dirLen,
+                                dirStrength = dirStrength,
+                            )
                             val mark = if (isWeak(armStrength)) "弱" else ""
                             debug.add("${def.label}${arrow(dir)}確定($kana,${fmt(armStrength)}$mark)")
                         }

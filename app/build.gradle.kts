@@ -24,14 +24,14 @@ tasks.matching { it.name.startsWith("validateSigning") || it.name == "preBuild" 
 
 // AIモデル（ONNX、2.37MB）もバイナリのため base64 テキスト4分割
 // (app/model_b64_00..03.txt) で同梱し、Execタスクでデコードして
-// 生成assetsに入れる。configuration-timeのKotlin IOは使わない。
+// src/main/assets/model.onnx へデコードする（生成物、リポジトリには入れない）。
+// configuration-timeのKotlin IOは使わない。
 tasks.register<org.gradle.api.tasks.Exec>("decodeAiModel") {
     workingDir = projectDir
     commandLine(
         "sh", "-c",
-        "mkdir -p build/generated/model-assets && " +
-            "cat model_b64_00.txt model_b64_01.txt model_b64_02.txt model_b64_03.txt " +
-            "| base64 -d > build/generated/model-assets/model.onnx",
+        "cat model_b64_00.txt model_b64_01.txt model_b64_02.txt model_b64_03.txt " +
+            "| base64 -d > src/main/assets/model.onnx",
     )
 }
 tasks.matching {
@@ -80,11 +80,6 @@ android {
     // ONNX Runtimeのネイティブライブラリは大きいため arm64 のみに絞る
     ndk {
         abiFilters += "arm64-v8a"
-    }
-    sourceSets {
-        getByName("main") {
-            assets.srcDir("build/generated/model-assets")
-        }
     }
 }
 

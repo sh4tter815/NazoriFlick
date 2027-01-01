@@ -64,8 +64,14 @@ object CandidateRanker {
         // 原則上位に置く。辞書語は編集距離が近い場合だけ浮上する。
         val evidenceBonus = evidence.sumOf { it.strength.toDouble() }.toFloat() * 0.85f
 
+        // 辞書に存在する読みを優先する。辞書にない生読みは候補に残すが
+        // 順位は辞書語の下にする（固有名詞・未知語のため削除はしない）。
         fun offerWithBonus(reading: String, penalty: Float, evBonus: Float = evidenceBonus) {
-            offer(reading, evBonus + min(WordList.bonus(reading), 1.2f) * 0.45f - penalty)
+            val dictBoost = if (WordList.contains(reading)) 1.1f else -0.85f
+            offer(
+                reading,
+                evBonus + min(WordList.bonus(reading), 2.2f) * 0.7f + dictBoost - penalty,
+            )
         }
 
         // 本線と軌跡通りは必ず残す
@@ -153,19 +159,29 @@ object CandidateRanker {
             for ((variant, cost) in editVariants(seed)) {
                 if (WordList.contains(variant)) {
                     dictionaryOffered.add(variant)
-                    offerWithBonus(variant, (cost + seedPenalty) * 1.8f)
+                    offerWithBonus(variant, (cost + seedPenalty) * 1.15f)
+                } else if (seedPenalty > 0f && seed.length in 3..8) {
+                    // 削除＋2編集の複合（このんにと→こんにちは等）。
+                    // 2段目は置換のみに絞り、総コスト上限で遠い語を弾く。
+                    for ((variant2, cost2) in substitutionVariants(variant)) {
+                        val total = seedPenalty + cost + cost2
+                        if (total <= 2.6f && WordList.contains(variant2)) {
+                            dictionaryOffered.add(variant2)
+                            offerWithBonus(variant2, total * 1.15f)
+                        }
+                    }
                 }
             }
         }
         // 手書き単語リストとの重み付き編集距離（辞書未ロード時や断片向け）
         // 編集距離の上限は読み長に対する割合で制限する
         // （おとへしき→あたらしい のような遠い頻出語を浮上させない）
-        val distCap = max(0.8f, base.length * 0.28f)
+        val distCap = max(1.0f, base.length * 0.3f)
         for (word in WordList.words) {
             if (abs(word.length - base.length) > 2) continue
             val dist = weightedEditDistance(base, word)
             if (dist in 0.01f..distCap) {
-                offer(word, evidenceBonus + min(WordList.bonus(word), 1.2f) * 0.45f - dist * 1.6f)
+                offerWithBonus(word, dist * 1.3f)
             }
         }
 
@@ -292,6 +308,35 @@ object CandidateRanker {
                 for (kana in allKana) {
                     out.add(seed.substring(0, i) + kana + seed.substring(i) to 0.85f)
                 }
+            }
+        }
+        return out
+    }
+
+    /** 置換のみのバリアント（2段編集の2段目用）。 */
+    private fun substitutionVariants(seed: String): List<Pair<String, Float>> {
+        val out = mutableListOf<Pair<String, Float>>()
+        for (i in seed.indices) {
+            val orig = seed[i].toString()
+            val pos = kanaPos[orig] ?: continue
+            val key = KanaLayout.keys[pos.first]
+            val replacements = mutableSetOf<String>()
+            for (dir in FlickDirection.values()) {
+                key.kana(dir)?.let { if (it.length == 1) replacements.add(it) }
+            }
+            for (other in KanaLayout.keys) {
+                if (other.isDakutenKey) continue
+                val manhattan = abs(other.col - key.col) + abs(other.row - key.row)
+                if (manhattan == 1) {
+                    other.kana(pos.second)?.let { if (it.length == 1) replacements.add(it) }
+                }
+            }
+            replacements.remove(orig)
+            for (rep in replacements) {
+                out.add(
+                    seed.substring(0, i) + rep + seed.substring(i + 1) to
+                        substitutionCost(orig, rep),
+                )
             }
         }
         return out
